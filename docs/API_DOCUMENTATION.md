@@ -49,6 +49,13 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Message search
+`GET /chat/search?q=&conversationId=&tz=&limit=&cursor=` (30/min). `q` is 2 to 200 characters of everyday text. The server extracts: a time range (`today`, `yesterday`, `this week`, `last week`, `this month`, `last month`, `last N days`, `in March [2025]`), a sender (`from sam`, `from me`), and up to 6 keywords that must all appear (case-insensitive, exact words, not synonyms). `tz` is the browser's `Date#getTimezoneOffset()` so "today" matches the user's day. Returns `{query: {keywords, description}, results: [{message, conversation: {id, name, isGroup}}], nextCursor}`.
+
+Security: the membership condition is part of the database query, so only conversations the caller belongs to can match. `conversationId` must be one of them (404 otherwise). Deleted messages are never returned. Interpretation runs on the server with no AI call, so no query text or message text leaves the server for this feature.
+
+Not included: semantic ("by meaning") search, searching attachments (file uploads are not built yet), search inside a group's message history before the user joined (members can see all group history today). Matching uses `ILIKE` over the caller's conversations, which is fine for personal data volumes; a `pg_trgm` index would be the next step for very large histories. `%` and `_` typed by a user may act as wildcards.
+
 ## Groups
 | Method | Path | Who |
 |---|---|---|
