@@ -1,6 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { sendMessageToUser } from "../socket/socketHandler.js";
 import { getConversationMemberIds } from "../services/access.js";
+import { serializeMessage } from "./messageFormat.js";
 
 // Interim DB-polling scheduler. Each item is claimed inside a transaction with a conditional
 // UPDATE, so two instances (or two overlapping ticks) can never deliver the same item twice.
@@ -10,18 +11,7 @@ const TICK_MS = 10_000;
 const BATCH_SIZE = 50;
 const SENDER_SELECT = { id: true, name: true, username: true };
 
-const toPayload = (message, extra = {}) => ({
-  type: "NEW_MESSAGE",
-  payload: {
-    id: message.id,
-    conversationId: message.conversationId,
-    senderId: message.senderId,
-    text: message.text,
-    createdAt: message.createdAt,
-    sender: message.sender,
-    ...extra,
-  },
-});
+const toPayload = (message) => ({ type: "NEW_MESSAGE", payload: serializeMessage(message) });
 
 const deliverScheduledMessages = async (now) => {
   const due = await prisma.scheduledMessage.findMany({

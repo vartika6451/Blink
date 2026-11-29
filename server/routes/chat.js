@@ -11,6 +11,11 @@ import {
   getScheduledCalls,
   deleteScheduledCall,
   getConversationEmotion,
+  updateMessage,
+  removeMessage,
+  reactToMessage,
+  markRead,
+  syncChanges,
 } from "../controllers/chatController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { rateLimit } from "../middleware/rateLimit.js";
@@ -30,6 +35,11 @@ router.get("/conversations", getConversations);
 router.get("/messages/:conversationId", member, getMessages);
 router.get("/conversation/:conversationId/emotion", member, getConversationEmotion);
 router.post("/message", messageLimiter, sendMessage);
+router.patch("/message/:messageId", messageLimiter, updateMessage);
+router.delete("/message/:messageId", messageLimiter, removeMessage);
+router.post("/message/:messageId/reactions", messageLimiter, reactToMessage);
+router.post("/conversation/:conversationId/read", member, markRead);
+router.get("/sync", syncChanges);
 
 // Scheduled messages (ownership is enforced inside the handlers)
 router.post("/scheduled-messages", scheduleLimiter, scheduleMessage);

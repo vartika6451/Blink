@@ -20,8 +20,8 @@ Work that does not hit B-1 or B-2 (pure code changes with built-in Node modules 
 | 2a Authorization | `requireMembership` on every REST handler and socket event (C-01 to C-05, C-10); scheduled item ownership | No | Yes, for runtime check | Implemented, unverified at runtime |
 | 2b Auth hardening | Block bot logins (C-06), Google verification (C-07), env validation (C-08), JWT lifetime, remove token logging (M-08), explicit CORS, body limits, WS origin check and heartbeat (H-01, H-04, H-06) | No (Helmet and rate limits later) | Yes | Implemented, unverified at runtime |
 | 2c Repo hygiene | Untrack `client/.next`, fix `.env.example`, remove root manifest and Vite leftovers, fix `lint` script (M-09 to M-11, M-16, L-02) | No | No | Done |
-| 2d Migrations | Baseline migration, indexes, enums (M-01 to M-03) | No | Yes | Planned; needs owner to confirm how the live DB was created |
-| 3 Messaging core | `createMessage` service, idempotency keys, ack, pagination, edit/delete/reply/react, unread and read receipts, typing, reconnect sync | Zod | Yes | Planned |
+| 2d Migrations | Baseline migration, indexes (M-01, M-02, part of M-03). Enums still pending | No | Yes | Written, not executed. Instructions in `docs/DATABASE_SCHEMA.md` |
+| 3 Messaging core | `createMessage` service, idempotency keys, ack, pagination, edit/delete/reply/react, unread and read receipts, typing, reconnect sync | Zod | Yes | Backend and chat page implemented, not run end to end. Pending: attachments, forward, pin, star, search, drafts, voice, link previews, delivery receipts, virtualized list, group chats |
 | 3b Media | Upload endpoint, validation, private storage, signed URLs | multer or similar, S3 SDK | Yes, plus storage account | Planned |
 | 4 UI/UX | TypeScript migration, split `chat/page.jsx`, Retro/Modern modes, accessibility, command palette, skeletons | TypeScript, shadcn/ui, TanStack Query | Client build | Planned |
 | 5 Social | Friend requests and blocks (H-08), profiles, groups, stories, polls | Zod | Yes | Planned |

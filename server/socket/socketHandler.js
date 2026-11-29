@@ -3,10 +3,16 @@ import { WebSocketServer } from "ws";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { verifyToken } from "../middleware/authMiddleware.js";
-import { isConversationMember, getConversationMemberIds } from "../services/access.js";
+import { isConversationMember } from "../services/access.js";
+import { createMessage, markConversationRead } from "../services/messageService.js";
+import { broadcastToConversation } from "../services/realtime.js";
+import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { generateText, isGeminiConfigured } from "../utils/gemini.js";
 import { validateMessageText } from "../utils/validate.js";
+import { clients, addClient, removeClient, sendJson, sendMessageToUser } from "./registry.js";
+
+export { clients, sendMessageToUser };
 
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const MAX_SOCKETS_PER_USER = 5;
@@ -14,48 +20,6 @@ const MAX_SOCKETS_TOTAL = Number(process.env.WS_MAX_CONNECTIONS) || 5000;
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const EVENT_WINDOW_MS = 10_000;
 const MAX_EVENTS_PER_WINDOW = 30;
-
-// userId -> Set<ws>. A user may be connected from several tabs and devices.
-export const clients = new Map();
-
-const addClient = (userId, ws) => {
-  if (!clients.has(userId)) clients.set(userId, new Set());
-  clients.get(userId).add(ws);
-};
-
-const removeClient = (userId, ws) => {
-  const set = clients.get(userId);
-  if (!set) return;
-  set.delete(ws);
-  if (set.size === 0) clients.delete(userId);
-};
-
-const sendJson = (ws, payload) => {
-  if (ws.readyState === 1) {
-    ws.send(JSON.stringify(payload));
-    return true;
-  }
-  return false;
-};
-
-/**
- * Sends a payload to every open socket of a user.
- * @returns {boolean} true when at least one socket received it
- */
-export const sendMessageToUser = (userId, payload) => {
-  const sockets = clients.get(userId);
-  if (!sockets) return false;
-  let delivered = false;
-  for (const ws of sockets) {
-    try {
-      if (sendJson(ws, payload)) delivered = true;
-    } catch (err) {
-      console.error("[SOCKET] send failed:", err.message);
-      removeClient(userId, ws);
-    }
-  }
-  return delivered;
-};
 
 const rejectUpgrade = (socket, status, reason) => {
   socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n\r\n`);
@@ -150,17 +114,26 @@ export const initSocket = (server) => {
       }
 
       try {
-        if (data?.type === "SEND_MESSAGE") {
-          await handleSendMessage(ws, userId, data.payload);
-        } else {
-          sendJson(ws, { type: "ERROR", code: "UNKNOWN_EVENT", message: "Unsupported event" });
+        switch (data?.type) {
+          case "SEND_MESSAGE":
+            await handleSendMessage(ws, userId, data.payload);
+            break;
+          case "TYPING":
+            await handleTyping(ws, userId, data.payload);
+            break;
+          case "MARK_READ":
+            await handleMarkRead(ws, userId, data.payload);
+            break;
+          default:
+            sendJson(ws, { type: "ERROR", code: "UNKNOWN_EVENT", message: "Unsupported event" });
         }
       } catch (err) {
-        if (err.status === 400) {
-          sendJson(ws, { type: "ERROR", code: "INVALID_PAYLOAD", message: err.message });
+        const clientId = data?.payload?.clientId;
+        if (err.status && err.status < 500) {
+          sendJson(ws, { type: "ERROR", code: err.status === 404 ? "NOT_FOUND" : "INVALID_PAYLOAD", message: err.message, clientId });
         } else {
           console.error("[SOCKET MESSAGE ERROR]", err.message);
-          sendJson(ws, { type: "ERROR", code: "INTERNAL", message: "Could not process the message" });
+          sendJson(ws, { type: "ERROR", code: "INTERNAL", message: "Could not process the message", clientId });
         }
       }
     });
@@ -172,42 +145,75 @@ export const initSocket = (server) => {
   return wss;
 };
 
+// Membership is re-checked at most every 30 s per socket and conversation, so typing events
+// do not hit the database each time while removal still takes effect quickly.
+const MEMBERSHIP_TTL_MS = 30_000;
+const assertMember = async (ws, userId, conversationId) => {
+  ws.memberCache ||= new Map();
+  const cached = ws.memberCache.get(conversationId);
+  if (cached && cached > Date.now()) return true;
+  if (!(await isConversationMember(userId, conversationId))) {
+    ws.memberCache.delete(conversationId);
+    return false;
+  }
+  ws.memberCache.set(conversationId, Date.now() + MEMBERSHIP_TTL_MS);
+  return true;
+};
+
+const sendForbidden = (ws, clientId) =>
+  sendJson(ws, { type: "ERROR", code: "FORBIDDEN", message: "You are not a member of this conversation", clientId });
+
 async function handleSendMessage(ws, userId, payload) {
   const conversationId = payload?.conversationId;
   const text = validateMessageText(payload?.text);
+  const clientId = validateClientId(payload?.clientId);
 
   // The sender is taken from the authenticated connection, never from the payload.
-  if (!(await isConversationMember(userId, conversationId))) {
-    sendJson(ws, { type: "ERROR", code: "FORBIDDEN", message: "You are not a member of this conversation" });
+  if (!(await assertMember(ws, userId, conversationId))) {
+    sendForbidden(ws, clientId);
     return;
   }
 
-  const [newMessage] = await prisma.$transaction([
-    prisma.message.create({
-      data: { text, senderId: userId, conversationId },
-      include: { sender: { select: { id: true, name: true, username: true } } },
-    }),
-    prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } }),
-  ]);
+  const { message, duplicate } = await createMessage({
+    senderId: userId,
+    conversationId,
+    text,
+    clientId,
+    replyToId: payload?.replyToId || null,
+  });
+  const serialized = serializeMessage(message);
 
-  const memberIds = await getConversationMemberIds(conversationId);
-  const broadcastPayload = {
-    type: "NEW_MESSAGE",
-    payload: {
-      id: newMessage.id,
-      conversationId,
-      senderId: newMessage.senderId,
-      text: newMessage.text,
-      createdAt: newMessage.createdAt,
-      sender: newMessage.sender,
-    },
-  };
-  memberIds.forEach((id) => sendMessageToUser(id, broadcastPayload));
+  // The ACK maps the client's temporary message to the stored one. Retried sends get the same ACK.
+  sendJson(ws, { type: "ACK", payload: { clientId, message: serialized, duplicate } });
+  if (duplicate) return;
 
+  await broadcastToConversation(conversationId, { type: "NEW_MESSAGE", payload: serialized });
   broadcastEmotionUpdate(conversationId);
   triggerAIReplyIfNeeded(conversationId, text, userId);
 }
 
+async function handleTyping(ws, userId, payload) {
+  const conversationId = payload?.conversationId;
+  if (!(await assertMember(ws, userId, conversationId))) return sendForbidden(ws);
+  await broadcastToConversation(
+    conversationId,
+    { type: "TYPING", payload: { conversationId, userId, isTyping: payload?.isTyping !== false } },
+    { exceptUserId: userId }
+  );
+  return undefined;
+}
+
+async function handleMarkRead(ws, userId, payload) {
+  const conversationId = payload?.conversationId;
+  if (!(await assertMember(ws, userId, conversationId))) return sendForbidden(ws);
+  const lastReadAt = await markConversationRead(userId, conversationId);
+  await broadcastToConversation(
+    conversationId,
+    { type: "READ", payload: { conversationId, userId, lastReadAt } },
+    { exceptUserId: userId }
+  );
+  return undefined;
+}
 
 // Keep track of AI users and their auto-reply functions
 const AI_BOTS = {
@@ -366,51 +372,16 @@ export const triggerAIReplyIfNeeded = async (conversationId, userMessageText, se
     // Simulate typing/response delay
     setTimeout(async () => {
       try {
-        // Save the AI message to the database
-        const aiMessage = await prisma.message.create({
-          data: {
-            text: replyText,
-            senderId: botUser.id,
-            conversationId,
-          },
-          include: {
-            sender: {
-              select: {
-                id: true,
-                name: true,
-                username: true,
-              }
-            }
-          }
+        const { message } = await createMessage({
+          senderId: botUser.id,
+          conversationId,
+          text: String(replyText).slice(0, 4000),
         });
-
-        // Update the conversation's updated timestamp
-        await prisma.conversation.update({
-          where: { id: conversationId },
-          data: { updatedAt: new Date() },
-        });
-
-        // Broadcast the new AI message to all participants
-        const broadcastPayload = {
-          type: "NEW_MESSAGE",
-          payload: {
-            id: aiMessage.id,
-            conversationId,
-            senderId: aiMessage.senderId,
-            text: aiMessage.text,
-            createdAt: aiMessage.createdAt,
-            sender: aiMessage.sender,
-          }
-        };
-
-        participants.forEach((p) => {
-          sendMessageToUser(p.userId, broadcastPayload);
-        });
+        await broadcastToConversation(conversationId, { type: "NEW_MESSAGE", payload: serializeMessage(message) });
 
         // Trigger emotion classification broadcast after AI reply
         broadcastEmotionUpdate(conversationId);
 
-        console.log(`🤖 [AI BOT] ${botUser.username} replied in conversation: ${conversationId}`);
       } catch (err) {
         console.error("❌ [AI BOT REPLY ERROR]", err);
       }

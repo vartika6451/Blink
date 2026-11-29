@@ -21,6 +21,7 @@ model User {
   participants      ConversationParticipant[]
   scheduledMessages ScheduledMessage[]
   hostedCalls       ScheduledCall[]
+  reactions         MessageReaction[]
 }
 
 model Conversation {
@@ -41,8 +42,11 @@ model ConversationParticipant {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   joinedAt       DateTime     @default(now())
+  // Messages from others created after this instant count as unread.
+  lastReadAt     DateTime     @default(now())
 
   @@unique([userId, conversationId])
+  @@index([conversationId])
 }
 
 model Message {
@@ -51,10 +55,36 @@ model Message {
   fileUrl        String?
   senderId       String
   conversationId String
+  // Client-generated idempotency key. Unique per sender so a retried send never creates a duplicate.
+  clientId       String?
+  replyToId      String?
+  editedAt       DateTime?
+  // Soft delete. The text is blanked when this is set.
+  deletedAt      DateTime?
   createdAt      DateTime     @default(now())
-  
+
   sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  replyTo        Message?     @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        Message[]    @relation("MessageReplies")
+  reactions      MessageReaction[]
+
+  @@unique([senderId, clientId])
+  @@index([conversationId, createdAt, id])
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
 }
 
 model ScheduledMessage {
@@ -68,6 +98,9 @@ model ScheduledMessage {
 
   sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([isSent, scheduledAt])
+  @@index([senderId, conversationId])
 }
 
 model ScheduledCall {
@@ -82,5 +115,6 @@ model ScheduledCall {
 
   host           User         @relation(fields: [hostId], references: [id], onDelete: Cascade)
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-}
 
+  @@index([status, scheduledAt])
+}

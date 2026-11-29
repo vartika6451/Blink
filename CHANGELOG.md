@@ -26,5 +26,13 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (messaging core)
+- Message idempotency keys (`clientId`), server ACK, safe retry. Failed messages show "Not sent" with Retry.
+- Edit, delete (soft), reply, emoji reactions, typing indicator, read receipts ("Seen"), real unread counts.
+- Cursor pagination and "Load earlier messages".
+- WebSocket reconnect with backoff, recovery through `GET /chat/sync`, automatic re-send of unacknowledged messages.
+- Migrations: baseline and `messaging_core` (not yet executed, see `docs/DATABASE_SCHEMA.md`).
+- Docs: API, database, testing.
+
 ### Added
 - Server unit tests (`npm test` in `server/`, Node built-in runner).

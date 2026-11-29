@@ -1,0 +1,25 @@
+# Testing
+
+## Server unit tests
+```
+cd server && npm test
+```
+Uses Node's built-in runner (Node 20+, `--experimental-test-module-mocks`). No install needed beyond the app's dependencies.
+
+| File | Covers |
+|---|---|
+| `validate.test.js` | Input validators, UUID check, profile image rules |
+| `middleware.test.js` | Rate limiter, security headers, bot detection |
+| `emotion.test.js` | All 12 moods reachable, fallback, recency weight, cloud classifier off by default |
+| `messageFormat.test.js` | Idempotency key, emoji, cursors, reactions, serialization of deleted messages |
+| `messageService.test.js` | Idempotent create, concurrent duplicate, reply rules, edit/delete authorization, reactions, read |
+
+`messageService.test.js` runs against a small in-memory stand-in for Prisma. It checks service logic, not SQL. 
+
+## Not yet written (needs PostgreSQL, and Playwright from npm)
+- Integration tests: REST endpoints, WebSocket auth and delivery, membership enforcement against a real database.
+- Playwright end-to-end flows listed in the master prompt.
+- Security regression tests (IDOR on every route).
+
+## Manual verification checklist
+See the list in the pull request description for Stage 2 and Stage 3.
