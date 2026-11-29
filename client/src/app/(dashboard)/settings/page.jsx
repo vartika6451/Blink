@@ -45,6 +45,34 @@ const Settings = () => {
     }
   };
 
+  // Devices and sessions (real, from the server)
+  const [sessions, setSessions] = useState(null);
+  const loadSessions = () =>
+    api.get("/auth/sessions").then((res) => setSessions(res.data.sessions)).catch(() => setSessions([]));
+  useEffect(() => {
+    loadSessions();
+  }, []);
+  const revokeSession = async (id) => {
+    try {
+      await api.delete(`/auth/sessions/${id}`);
+      toast.success("Device signed out");
+      loadSessions();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not sign out that device");
+    }
+  };
+  const logoutEverywhere = async () => {
+    if (!window.confirm("Sign out of every device, including this one?")) return;
+    try {
+      await api.post("/auth/logout-all");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not sign out everywhere");
+      return;
+    }
+    await logout();
+    router.push("/login");
+  };
+
   const handleSaveSettings = () => {
     toast.success("Settings saved successfully!", {
       style: { background: "#18181B", color: "#fff", border: "1px solid #27272A" },
@@ -89,6 +117,43 @@ const Settings = () => {
               />
             </label>
           )}
+        </Card>
+
+        {/* Devices and sessions */}
+        <Card variant="glass" className="p-6 space-y-3">
+          <h3 className="text-sm font-bold text-zinc-800 dark:text-zinc-200 tracking-tight flex items-center gap-2">
+            <Shield size={16} className="text-[var(--color-brand-accent-pink)]" />
+            <span>Devices & Sessions</span>
+          </h3>
+          <p className="text-xs text-gray-500">Where you are signed in. Sign out any device you do not recognise.</p>
+          {sessions === null ? (
+            <p className="text-xs text-gray-400">Loading...</p>
+          ) : (
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {sessions.map((s) => (
+                <li key={s.id} className="flex items-center justify-between py-2.5 text-xs">
+                  <div>
+                    <p className="font-semibold text-zinc-700 dark:text-zinc-200">
+                      {s.device}
+                      {s.current && <span className="ml-2 text-[10px] font-bold text-emerald-600">This device</span>}
+                    </p>
+                    <p className="text-[10px] text-gray-400">
+                      Last active {new Date(s.lastUsedAt).toLocaleString()}
+                      {s.ip ? ` · ${s.ip}` : ""}
+                    </p>
+                  </div>
+                  {!s.current && (
+                    <button onClick={() => revokeSession(s.id)} className="text-[11px] font-bold text-red-500 underline">
+                      Sign out
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <button onClick={logoutEverywhere} className="text-[11px] font-bold text-red-500 underline">
+            Sign out of all devices
+          </button>
         </Card>
 
         {/* Appearance Settings */}

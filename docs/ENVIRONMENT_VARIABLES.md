@@ -8,7 +8,10 @@
 | `CORS_ORIGINS` | production | Comma-separated exact frontend origins (also used for WebSocket origin checks). Never `*` |
 | `PORT` | no | Default 5001 |
 | `NODE_ENV` | no | `production` hides stack traces and requires `CORS_ORIGINS` |
-| `JWT_EXPIRES_IN` | no | Default `7d` |
+| `JWT_EXPIRES_IN` | no | Access token lifetime, default `15m` |
+| `REFRESH_TOKEN_DAYS` | no | Refresh session lifetime, sliding, default 30 |
+| `COOKIE_SAMESITE` | no | `lax` (default in development) or `none` (default in production, needed when the frontend and API are on different sites; cookie is then always `Secure`) or `strict` |
+| `COOKIE_DOMAIN` | no | Only if the cookie must be shared across subdomains |
 | `TRUST_PROXY` | no | Set to `1` behind one reverse proxy so rate limits see real client IPs |
 | `GOOGLE_CLIENT_ID` | no | Enables Google sign-in. Must equal the client value |
 | `GEMINI_API_KEY` | no | Enables the AI assistant and the Jarvis/Copilot bots' model replies. Server-side only |

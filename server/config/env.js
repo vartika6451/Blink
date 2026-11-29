@@ -22,6 +22,11 @@ const parseList = (value) =>
 
 const errors = [];
 
+const sameSite = (process.env.COOKIE_SAMESITE || (isProduction ? "none" : "lax")).toLowerCase();
+if (!["lax", "strict", "none"].includes(sameSite)) errors.push("COOKIE_SAMESITE must be lax, strict or none.");
+const refreshTtlDays = Number(process.env.REFRESH_TOKEN_DAYS || 30);
+if (!Number.isFinite(refreshTtlDays) || refreshTtlDays < 1 || refreshTtlDays > 365) errors.push("REFRESH_TOKEN_DAYS must be between 1 and 365.");
+
 const jwtSecret = process.env.JWT_SECRET || "";
 if (jwtSecret.length < 32 || PLACEHOLDER_SECRETS.has(jwtSecret.toLowerCase())) {
   errors.push("JWT_SECRET must be set to a random string of at least 32 characters (e.g. `openssl rand -hex 32`).");
@@ -48,8 +53,13 @@ export const env = Object.freeze({
   isProduction,
   port: Number(process.env.PORT) || 5001,
   jwtSecret,
-  // Access-token lifetime. Short-lived refresh sessions arrive with the Session model (Stage 2d).
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
+  // Access tokens are short-lived; the refresh token (httpOnly cookie) keeps the session alive.
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || "15m",
+  refreshTtlDays,
+  cookieSameSite: sameSite,
+  // "None" cookies must be Secure; production is always Secure.
+  cookieSecure: isProduction || sameSite === "none",
+  cookieDomain: process.env.COOKIE_DOMAIN || "",
   // Development default allows the Next.js dev server only.
   allowedOrigins: allowedOrigins.length > 0 ? allowedOrigins : ["http://localhost:3000"],
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",

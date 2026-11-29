@@ -1,7 +1,17 @@
 // routes/auth.js
 import express from "express";
-import { registerUser, loginUser, logoutUser, getCurrentUser, googleAuthUser } from "../controllers/authController.js";
-import { protect } from "../middleware/authMiddleware.js";
+import {
+  registerUser,
+  loginUser,
+  logoutUser,
+  getCurrentUser,
+  googleAuthUser,
+  refreshSession,
+  logoutEverywhere,
+  getSessions,
+  deleteSession,
+} from "../controllers/authController.js";
+import { protect, requireTrustedClient } from "../middleware/authMiddleware.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 
 const router = express.Router();
@@ -23,7 +33,13 @@ const googleLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30 });
 router.post("/register", registerLimiter, registerUser);
 router.post("/login", loginLimiter, loginUser);
 router.post("/google", googleLimiter, googleAuthUser);
-router.post("/logout", logoutUser);
+const refreshLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120 });
+
+router.post("/refresh", refreshLimiter, requireTrustedClient, refreshSession);
+router.post("/logout", requireTrustedClient, logoutUser);
+router.post("/logout-all", protect, logoutEverywhere);
+router.get("/sessions", protect, getSessions);
+router.delete("/sessions/:id", protect, deleteSession);
 router.get("/me", protect, getCurrentUser);
 
 export default router;

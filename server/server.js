@@ -33,7 +33,8 @@ app.use(
       return cb(null, false);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+    credentials: true, // the refresh cookie
     maxAge: 600,
   })
 );
@@ -81,7 +82,7 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ success: false, message: "Malformed JSON" });
   }
   if (err.status && err.status < 500) {
-    return res.status(err.status).json({ success: false, message: err.message });
+    return res.status(err.status).json({ success: false, message: err.message, ...(err.code ? { code: err.code } : {}) });
   }
   console.error("[SERVER ERROR]", env.isProduction ? err.message : err.stack);
   return res.status(500).json({ success: false, message: "Internal server error" });

@@ -10,8 +10,14 @@ Non-members get **404**, not 403, for conversations and messages, so IDs cannot 
 | POST | `/auth/register` | `name, username (3-30, a-z0-9_), email, password (8+, letter and number)` | 10 per hour per IP |
 | POST | `/auth/login` | `email, password` | 10 per 15 min per IP and email. Bot accounts cannot log in. |
 | POST | `/auth/google` | `idToken` | 503 if `GOOGLE_CLIENT_ID` is not set |
-| POST | `/auth/logout` | | Stateless for now; client discards token |
+| POST | `/auth/refresh` | refresh cookie | Rotates the refresh token and returns `{token, user}`. Needs header `X-Requested-With: blink` and an allowed `Origin`. 409 `REFRESH_IN_PROGRESS` means another tab just rotated it: retry after a moment |
+| POST | `/auth/logout` | refresh cookie | Revokes this device's session and clears the cookie |
+| POST | `/auth/logout-all` | bearer | Revokes every session and closes every socket of the user |
+| GET | `/auth/sessions` | bearer | Active devices (`device`, `ip`, `lastUsedAt`, `current`) |
+| DELETE | `/auth/sessions/:id` | bearer | Sign out one of your own devices (404 for anyone else's) |
 | GET | `/auth/me` | | |
+
+Login, register and Google sign-in return a short-lived (15 min) access `token` in the body and set the refresh token as an `HttpOnly` cookie (`blink_rt`, path `/api/auth`, 30 days, sliding). Refresh tokens are single use. Presenting one that was already rotated, after a 10 second grace window, revokes the whole session (stolen-token replay). Access tokens carry the session id, so revoking a session stops it immediately, including its WebSocket connections (close code 4001). The server stores only a SHA-256 hash of each refresh token.
 
 ## Users
 `GET /users/search?q=`, `GET /users/profile/:userId`, `PUT /users/profile` (name, bio ≤280, username, profileImage), `GET /users/activities`.
