@@ -1,7 +1,20 @@
 import { prisma } from "../config/prisma.js";
-import { sendMessageToUser, clients, triggerAIReplyIfNeeded } from "../socket/socketHandler.js";
+import { clients } from "../socket/registry.js";
+import { triggerAIReplyIfNeeded, broadcastEmotionUpdate } from "../socket/socketHandler.js";
+import { broadcastToConversation } from "../services/realtime.js";
+import {
+  createMessage,
+  editMessage,
+  deleteMessage,
+  toggleReaction,
+  markConversationRead,
+  listMessages,
+  listChangesSince,
+  getUnreadCounts,
+} from "../services/messageService.js";
+import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
-import { isConversationMember, getConversationMemberIds, isUuid } from "../services/access.js";
+import { isConversationMember, isUuid } from "../services/access.js";
 import { BOT_USERNAMES } from "../utils/bots.js";
 import {
   ValidationError,
@@ -14,11 +27,6 @@ const SENDER_SELECT = { id: true, name: true, username: true };
 const CALL_TYPES = ["audio", "video"];
 const MAX_SCHEDULE_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
 const SCHEDULE_CLOCK_SKEW_MS = 5000;
-
-const broadcastToConversation = async (conversationId, payload) => {
-  const memberIds = await getConversationMemberIds(conversationId);
-  memberIds.forEach((id) => sendMessageToUser(id, payload));
-};
 
 const validateScheduleTime = (value) => {
   const date = validateDate(value, "scheduledAt");
@@ -44,6 +52,8 @@ export const getConversations = async (req, res, next) => {
       orderBy: { updatedAt: "desc" },
     });
 
+    const unreadByConversation = await getUnreadCounts(userId);
+
     const formattedConversations = conversations.map((c) => {
       const otherUser = c.participants[0]?.user;
       const lastMsg = c.messages[0];
@@ -58,9 +68,11 @@ export const getConversations = async (req, res, next) => {
           status: isOnline ? "online" : "offline",
           profileImage: otherUser?.profileImage || "",
         },
-        lastMessage: lastMsg ? lastMsg.text : "No messages yet",
+        lastMessage: lastMsg ? (lastMsg.deletedAt ? "Message deleted" : lastMsg.text) : "No messages yet",
         updatedAt: c.updatedAt.toISOString(),
-        unread: 0, // Real unread counts arrive with read receipts (Stage 3).
+        unread: unreadByConversation.get(c.id) || 0,
+        // When the other participant last opened the conversation; drives the "Seen" marker.
+        peerLastReadAt: c.participants[0]?.lastReadAt?.toISOString() || null,
       };
     });
 
@@ -73,12 +85,12 @@ export const getConversations = async (req, res, next) => {
 // Route is guarded by requireMembership().
 export const getMessages = async (req, res, next) => {
   try {
-    const messages = await prisma.message.findMany({
-      where: { conversationId: req.params.conversationId },
-      orderBy: { createdAt: "asc" },
-      include: { sender: { select: SENDER_SELECT } },
+    const { messages, nextCursor } = await listMessages({
+      conversationId: req.params.conversationId,
+      cursor: req.query.cursor,
+      limit: req.query.limit,
     });
-    return res.status(200).json({ success: true, messages });
+    return res.status(200).json({ success: true, messages: messages.map(serializeMessage), nextCursor });
   } catch (error) {
     return next(error);
   }
@@ -89,7 +101,8 @@ export const sendMessage = async (req, res, next) => {
 
   try {
     const text = validateMessageText(req.body?.text);
-    const { conversationId, recipientId } = req.body || {};
+    const clientId = validateClientId(req.body?.clientId);
+    const { conversationId, recipientId, replyToId } = req.body || {};
     let activeConversationId;
 
     if (conversationId) {
@@ -127,30 +140,90 @@ export const sendMessage = async (req, res, next) => {
       return res.status(400).json({ success: false, message: "Conversation ID or Recipient ID is required" });
     }
 
-    // Message insert and conversation touch succeed or fail together.
-    const [newMessage] = await prisma.$transaction([
-      prisma.message.create({
-        data: { text, senderId, conversationId: activeConversationId },
-        include: { sender: { select: SENDER_SELECT } },
-      }),
-      prisma.conversation.update({ where: { id: activeConversationId }, data: { updatedAt: new Date() } }),
-    ]);
-
-    await broadcastToConversation(activeConversationId, {
-      type: "NEW_MESSAGE",
-      payload: {
-        id: newMessage.id,
-        conversationId: activeConversationId,
-        senderId: newMessage.senderId,
-        text: newMessage.text,
-        createdAt: newMessage.createdAt,
-        sender: newMessage.sender,
-      },
+    const { message, duplicate } = await createMessage({
+      senderId,
+      conversationId: activeConversationId,
+      text,
+      clientId,
+      replyToId: replyToId || null,
     });
+    const serialized = serializeMessage(message);
 
-    triggerAIReplyIfNeeded(activeConversationId, text, senderId);
+    // A retried request returns the original message without broadcasting or triggering bots again.
+    if (!duplicate) {
+      await broadcastToConversation(activeConversationId, { type: "NEW_MESSAGE", payload: serialized });
+      broadcastEmotionUpdate(activeConversationId);
+      triggerAIReplyIfNeeded(activeConversationId, text, senderId);
+    }
 
-    return res.status(201).json({ success: true, message: "Message processed successfully", newMessage });
+    return res
+      .status(duplicate ? 200 : 201)
+      .json({ success: true, message: "Message processed successfully", newMessage: serialized, duplicate });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const updateMessage = async (req, res, next) => {
+  try {
+    const text = validateMessageText(req.body?.text);
+    const updated = serializeMessage(await editMessage(req.user.id, req.params.messageId, text));
+    await broadcastToConversation(updated.conversationId, { type: "MESSAGE_UPDATED", payload: updated });
+    return res.status(200).json({ success: true, message: updated });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const removeMessage = async (req, res, next) => {
+  try {
+    const deleted = serializeMessage(await deleteMessage(req.user.id, req.params.messageId));
+    await broadcastToConversation(deleted.conversationId, { type: "MESSAGE_DELETED", payload: deleted });
+    return res.status(200).json({ success: true, message: deleted });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const reactToMessage = async (req, res, next) => {
+  try {
+    const result = await toggleReaction(req.user.id, req.params.messageId, req.body?.emoji);
+    await broadcastToConversation(result.conversationId, { type: "REACTION_UPDATED", payload: result });
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Route is guarded by requireMembership().
+export const markRead = async (req, res, next) => {
+  try {
+    const { conversationId } = req.params;
+    const lastReadAt = await markConversationRead(req.user.id, conversationId);
+    await broadcastToConversation(
+      conversationId,
+      { type: "READ", payload: { conversationId, userId: req.user.id, lastReadAt } },
+      { exceptUserId: req.user.id }
+    );
+    return res.status(200).json({ success: true, lastReadAt });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/** Reconnect recovery: everything that changed since the client's last known time. */
+export const syncChanges = async (req, res, next) => {
+  try {
+    const since = validateDate(req.query.since, "since");
+    // Never look back further than 7 days; older gaps are served by normal pagination.
+    const floor = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const { messages, truncated } = await listChangesSince(req.user.id, since < floor ? floor : since);
+    return res.status(200).json({
+      success: true,
+      messages: messages.map(serializeMessage),
+      truncated,
+      serverTime: new Date().toISOString(),
+    });
   } catch (error) {
     return next(error);
   }

@@ -1,0 +1,32 @@
+# Database schema
+
+PostgreSQL via Prisma. Schema: `server/prisma/schema.prisma`. Migrations: `server/prisma/migrations/`.
+
+## Migrations
+| Migration | Purpose |
+|---|---|
+| `20260101000000_baseline` | The schema before Blink 2.0. |
+| `20260102000000_messaging_core` | Additive: `Message.clientId/replyToId/editedAt/deletedAt`, `ConversationParticipant.lastReadAt`, `MessageReaction`, indexes. Rollback SQL is in the file header. |
+
+Both files were written by hand to match what Prisma generates; **they have not been executed**. Before relying on them run `npx prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url <scratch db>` and confirm it reports no difference.
+
+### Fresh database
+```
+cd server && npx prisma migrate deploy
+```
+### Existing database (created earlier with `db push`)
+```
+cd server
+npx prisma migrate resolve --applied 20260101000000_baseline   # records the baseline without running it
+npx prisma migrate deploy                                       # applies messaging_core
+```
+Back up first (`pg_dump`). `messaging_core` only adds columns, tables and indexes; existing participants get `lastReadAt` = migration time so old history starts as read.
+
+Do not use `prisma db push` against production.
+
+## Tables
+`User`, `Conversation`, `ConversationParticipant` (unique `userId+conversationId`, `lastReadAt`), `Message` (unique `senderId+clientId`, index `conversationId, createdAt, id`), `MessageReaction` (unique `messageId+userId+emoji`), `ScheduledMessage`, `ScheduledCall`. All foreign keys cascade on delete except `Message.replyToId`, which is set to null.
+
+## Queries
+- History: keyset pagination on `(createdAt, id)` using the composite index.
+- Unread: one grouped query joining `Message` and `ConversationParticipant` on `lastReadAt`.

@@ -13,6 +13,34 @@ import { toast } from "react-hot-toast";
 import { useTheme } from "../../../context/ThemeContext";
 import AmbientEffects from "../../../components/AmbientEffects";
 
+const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+const newClientId = () =>
+  typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+
+// Pending (unconfirmed) messages stay at the bottom; confirmed ones follow server order.
+const sortMessages = (list) =>
+  [...list].sort((a, b) => {
+    const ap = Boolean(a.sending || a.failed);
+    const bp = Boolean(b.sending || b.failed);
+    if (ap !== bp) return ap ? 1 : -1;
+    const d = new Date(a.createdAt) - new Date(b.createdAt);
+    return d || String(a.id).localeCompare(String(b.id));
+  });
+
+// Insert or update a message. Matches by server id first, then by the client idempotency key,
+// so an optimistic message is replaced (never duplicated) when the server confirms it.
+const mergeMessage = (list, msg) => {
+  let index = list.findIndex((m) => m.id === msg.id);
+  if (index === -1 && msg.clientId) index = list.findIndex((m) => m.clientId === msg.clientId);
+  if (index === -1) return sortMessages([...list, msg]);
+  const next = [...list];
+  next[index] = { ...list[index], ...msg, sending: false, failed: false };
+  return sortMessages(next);
+};
+
 const Chat = () => {
   const { user } = useAuth();
   const { themeMode, activeEmotion, setActiveEmotion, updateEmotion, lockedTheme } = useTheme();
@@ -23,6 +51,19 @@ const Chat = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [inputText, setInputText] = useState("");
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [connectionState, setConnectionState] = useState("connecting");
+  const [peerTyping, setPeerTyping] = useState(false);
+  const [peerReadAt, setPeerReadAt] = useState({});
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const pendingRef = useRef(new Map()); // clientId -> payload awaiting server ACK
+  const lastSeenRef = useRef(new Date().toISOString());
+  const typingTimerRef = useRef(null);
+  const lastTypingSentRef = useRef(0);
   
   // User Search Modal States
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -212,9 +253,11 @@ const Chat = () => {
       const fetchMessages = async () => {
         setLoadingMessages(true);
         try {
-          const res = await api.get(`/chat/messages/${activeChat.id}`);
+          const res = await api.get(`/chat/messages/${activeChat.id}`, { params: { limit: 50 } });
           if (res.data.success) {
             setMessages(res.data.messages);
+            setNextCursor(res.data.nextCursor || null);
+            markActiveRead(activeChat.id);
           }
         } catch (err) {
           console.error("❌ [CLIENT] Error fetching messages:", err);
@@ -239,91 +282,208 @@ const Chat = () => {
       fetchInitialEmotion();
     } else {
       setMessages([]);
+      setNextCursor(null);
       setActiveEmotion("friendly");
     }
+    setReplyingTo(null);
+    setEditingId(null);
+    setPeerTyping(false);
   }, [activeChat?.id, activeChat?.user?.id]);
 
-  // Setup WebSocket connection
+  // Tell the server (and the sender) that the active conversation has been read.
+  const markActiveRead = (conversationId) => {
+    if (!conversationId || document.visibilityState !== "visible") return;
+    setConversations((prev) => prev.map((c) => (c.id === conversationId ? { ...c, unread: 0 } : c)));
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "MARK_READ", payload: { conversationId } }));
+    } else {
+      api.post(`/chat/conversation/${conversationId}/read`).catch(() => {});
+    }
+  };
+
   useEffect(() => {
-    const token = localStorage.getItem("blink_token");
-    if (!token) return;
-
-    // Establish link
-    const wsBase =
-      process.env.NEXT_PUBLIC_WS_URL ||
-      `${window.location.protocol === "https:" ? "wss:" : "ws:"}//localhost:5001`;
-    const socket = new WebSocket(`${wsBase}?token=${encodeURIComponent(token)}`);
-    socketRef.current = socket;
-
-    socket.onopen = () => {
-      console.log("✅ [SOCKET] Connected to transmission server");
+    const onFocus = () => markActiveRead(activeChatRef.current?.id);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
+  }, []);
 
-    socket.onmessage = (event) => {
+  const loadOlderMessages = async () => {
+    if (!activeChat?.id || !nextCursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const res = await api.get(`/chat/messages/${activeChat.id}`, { params: { limit: 50, cursor: nextCursor } });
+      if (res.data.success) {
+        setMessages((prev) => res.data.messages.reduce(mergeMessage, prev));
+        setNextCursor(res.data.nextCursor || null);
+      }
+    } catch (err) {
+      toast.error("Failed to load earlier messages");
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  // WebSocket with automatic reconnect (exponential backoff) and recovery of missed events.
+  useEffect(() => {
+    if (!localStorage.getItem("blink_token")) return;
+    let closedByUs = false;
+    let attempt = 0;
+    let reconnectTimer = null;
+    let hasConnectedBefore = false;
+
+    const recoverMissed = async () => {
       try {
-        const data = JSON.parse(event.data);
-        
-        if (data.type === "NEW_MESSAGE") {
-          const newMsg = data.payload;
-
-          // If the message is for the currently open chat, append it
-          if (activeChatRef.current && activeChatRef.current.id === newMsg.conversationId) {
-            setMessages((prev) => {
-              // Avoid duplicate messages
-              if (prev.some((m) => m.id === newMsg.id)) return prev;
-              
-              // Filter out the optimistic message matching this message text and sender
-              const filtered = prev.filter((m) => {
-                if (m.id.startsWith("opt-") && m.text === newMsg.text && m.senderId === newMsg.senderId) {
-                  return false;
-                }
-                return true;
-              });
-              
-              return [...filtered, newMsg];
-            });
-          }
-
-          // Update this conversation's lastMessage in the sidebar
-          setConversations((prev) => {
-            const index = prev.findIndex((c) => c.id === newMsg.conversationId);
-            if (index !== -1) {
-              const updated = [...prev];
-              updated[index].lastMessage = newMsg.text;
-              updated[index].updatedAt = newMsg.createdAt;
-              // Move to top
-              const [moved] = updated.splice(index, 1);
-              return [moved, ...updated];
-            } else {
-              // If conversation doesn't exist in user list, re-fetch all
-              fetchConversations();
-              return prev;
-            }
-          });
-        } else if (data.type === "EMOTION_UPDATE") {
-          const { conversationId, emotion, confidence } = data.payload;
-          if (activeChatRef.current && activeChatRef.current.id === conversationId) {
-            updateEmotion(emotion, confidence);
-          }
-        } else if (data.type === "CALL_STARTED") {
-          const callData = data.payload;
-          toast(`Scheduled call reminder: "${callData.title}" from ${callData.hostName}`, {
-            duration: 8000,
-            icon: "📞"
-          });
-          setIncomingCall(callData);
+        // Step back 60 s to absorb clock skew; merging by id makes the overlap harmless.
+        const since = new Date(new Date(lastSeenRef.current).getTime() - 60000).toISOString();
+        const res = await api.get("/chat/sync", { params: { since } });
+        if (res.data.success) {
+          const chatId = activeChatRef.current?.id;
+          setMessages((prev) => res.data.messages.filter((m) => m.conversationId === chatId).reduce(mergeMessage, prev));
+          fetchConversations();
+          if (res.data.truncated) toast("Some older messages may be missing. Reopen the chat to reload.", { icon: "ℹ" });
         }
       } catch (err) {
-        console.error("❌ [SOCKET MESSAGE PARSE ERROR]", err);
+        console.error("Failed to recover missed messages:", err);
       }
     };
 
-    socket.onclose = () => {
-      console.log("🔌 [SOCKET] Connection closed");
+    const handleEvent = (data) => {
+      lastSeenRef.current = new Date().toISOString();
+      const current = activeChatRef.current;
+
+      switch (data.type) {
+        case "NEW_MESSAGE": {
+          const newMsg = data.payload;
+          const isActive = current && current.id === newMsg.conversationId;
+          const fromMe = newMsg.senderId === userRef.current?.id;
+
+          if (isActive) {
+            setMessages((prev) => mergeMessage(prev, newMsg));
+            if (!fromMe) markActiveRead(newMsg.conversationId);
+          }
+
+          setConversations((prev) => {
+            const index = prev.findIndex((c) => c.id === newMsg.conversationId);
+            if (index === -1) {
+              fetchConversations();
+              return prev;
+            }
+            const updated = {
+              ...prev[index],
+              lastMessage: newMsg.deleted ? "Message deleted" : newMsg.text,
+              updatedAt: newMsg.createdAt,
+              unread: !isActive && !fromMe ? (prev[index].unread || 0) + 1 : prev[index].unread || 0,
+            };
+            return [updated, ...prev.filter((_, i) => i !== index)];
+          });
+          break;
+        }
+        case "ACK": {
+          const { clientId, message } = data.payload;
+          pendingRef.current.delete(clientId);
+          setMessages((prev) => mergeMessage(prev, message));
+          break;
+        }
+        case "ERROR": {
+          const { clientId, message } = data;
+          if (clientId) {
+            pendingRef.current.delete(clientId);
+            setMessages((prev) => prev.map((m) => (m.clientId === clientId ? { ...m, sending: false, failed: true } : m)));
+          }
+          toast.error(message || "Something went wrong");
+          break;
+        }
+        case "MESSAGE_UPDATED":
+        case "MESSAGE_DELETED":
+          if (current && current.id === data.payload.conversationId) {
+            setMessages((prev) => mergeMessage(prev, data.payload));
+          }
+          break;
+        case "REACTION_UPDATED":
+          if (current && current.id === data.payload.conversationId) {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === data.payload.messageId ? { ...m, reactions: data.payload.reactions } : m))
+            );
+          }
+          break;
+        case "TYPING":
+          if (current && current.id === data.payload.conversationId) {
+            setPeerTyping(data.payload.isTyping);
+            clearTimeout(typingTimerRef.current);
+            if (data.payload.isTyping) typingTimerRef.current = setTimeout(() => setPeerTyping(false), 4000);
+          }
+          break;
+        case "READ":
+          setPeerReadAt((prev) => ({ ...prev, [data.payload.conversationId]: data.payload.lastReadAt }));
+          break;
+        case "EMOTION_UPDATE": {
+          const { conversationId, emotion, confidence } = data.payload;
+          if (current && current.id === conversationId) updateEmotion(emotion, confidence);
+          break;
+        }
+        case "CALL_STARTED": {
+          const callData = data.payload;
+          toast(`Scheduled call reminder: "${callData.title}" from ${callData.hostName}`, { duration: 8000, icon: "📞" });
+          setIncomingCall(callData);
+          break;
+        }
+        default:
+          break;
+      }
     };
 
+    const connect = () => {
+      const token = localStorage.getItem("blink_token");
+      if (!token) return;
+      const wsBase =
+        process.env.NEXT_PUBLIC_WS_URL ||
+        `${window.location.protocol === "https:" ? "wss:" : "ws:"}//localhost:5001`;
+      const socket = new WebSocket(`${wsBase}?token=${encodeURIComponent(token)}`);
+      socketRef.current = socket;
+      setConnectionState("connecting");
+
+      socket.onopen = () => {
+        attempt = 0;
+        setConnectionState("online");
+        if (hasConnectedBefore) recoverMissed();
+        hasConnectedBefore = true;
+        // Messages sent but never acknowledged are re-sent. The idempotency key prevents duplicates.
+        for (const payload of pendingRef.current.values()) {
+          socket.send(JSON.stringify({ type: "SEND_MESSAGE", payload }));
+        }
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          handleEvent(JSON.parse(event.data));
+        } catch (err) {
+          console.error("Failed to handle socket event:", err);
+        }
+      };
+
+      socket.onclose = () => {
+        if (socketRef.current === socket) socketRef.current = null;
+        if (closedByUs) return;
+        setConnectionState("offline");
+        const delay = Math.min(30000, 1000 * 2 ** attempt) + Math.random() * 500;
+        attempt += 1;
+        reconnectTimer = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+
     return () => {
-      if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
+      closedByUs = true;
+      clearTimeout(reconnectTimer);
+      clearTimeout(typingTimerRef.current);
+      const socket = socketRef.current;
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
         socket.close();
       }
     };
@@ -360,86 +520,162 @@ const Chat = () => {
       chat.user.username.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const markFailed = (clientId) =>
+    setMessages((prev) => prev.map((m) => (m.clientId === clientId ? { ...m, sending: false, failed: true } : m)));
+
+  const sendViaRest = async (payload) => {
+    try {
+      const res = await api.post("/chat/message", payload);
+      if (res.data.success) {
+        pendingRef.current.delete(payload.clientId);
+        setMessages((prev) => mergeMessage(prev, res.data.newMessage));
+      }
+    } catch (err) {
+      pendingRef.current.delete(payload.clientId);
+      markFailed(payload.clientId);
+      toast.error(err.response?.data?.message || "Failed to send message");
+    }
+  };
+
+  // Send over the socket when open (acknowledged by ACK), otherwise fall back to REST.
+  const dispatchSend = (payload) => {
+    const socket = socketRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      pendingRef.current.set(payload.clientId, payload);
+      socket.send(JSON.stringify({ type: "SEND_MESSAGE", payload }));
+      setTimeout(() => {
+        // No ACK after 15 s: show it as failed. A later ACK still resolves it.
+        if (pendingRef.current.has(payload.clientId)) markFailed(payload.clientId);
+      }, 15000);
+    } else {
+      sendViaRest(payload);
+    }
+  };
+
+  const retryMessage = (msg) => {
+    setMessages((prev) => prev.map((m) => (m.clientId === msg.clientId ? { ...m, sending: true, failed: false } : m)));
+    dispatchSend({
+      conversationId: msg.conversationId,
+      text: msg.text,
+      clientId: msg.clientId,
+      replyToId: msg.replyTo?.id,
+    });
+  };
+
+  const emitTyping = () => {
+    const socket = socketRef.current;
+    if (!activeChat?.id || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 2000) return; // at most one event per 2 s
+    lastTypingSentRef.current = now;
+    socket.send(JSON.stringify({ type: "TYPING", payload: { conversationId: activeChat.id, isTyping: true } }));
+  };
+
+  const handleInputChange = (e) => {
+    setInputText(e.target.value);
+    if (e.target.value && !editingId) emitTyping();
+  };
+
+  const startEditing = (msg) => {
+    setEditingId(msg.id);
+    setReplyingTo(null);
+    setInputText(msg.text);
+  };
+
+  const cancelComposerMode = () => {
+    setEditingId(null);
+    setReplyingTo(null);
+    setInputText("");
+  };
+
+  const handleDeleteMessage = async (msg) => {
+    if (!window.confirm("Delete this message for everyone?")) return;
+    try {
+      const res = await api.delete(`/chat/message/${msg.id}`);
+      if (res.data.success) setMessages((prev) => mergeMessage(prev, res.data.message));
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete message");
+    }
+  };
+
+  const handleReact = async (msg, emoji) => {
+    try {
+      const res = await api.post(`/chat/message/${msg.id}/reactions`, { emoji });
+      if (res.data.success) {
+        setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, reactions: res.data.reactions } : m)));
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to react");
+    }
+  };
+
   // Send message submit handler
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
-
-    if (!activeChat) return;
-
     const messageText = inputText.trim();
-    setInputText("");
+    if (!messageText || !activeChat) return;
 
-    // If it's a pre-existing conversation, send via WebSocket
-    if (activeChat.id) {
-      const optimisticId = `opt-${Date.now()}`;
-      const optimisticMessage = {
-        id: optimisticId,
-        conversationId: activeChat.id,
-        senderId: user.id,
-        text: messageText,
-        createdAt: new Date().toISOString(),
-        sender: {
-          id: user.id,
-          name: user.name,
-          username: user.username,
-        },
-        sending: true,
-      };
-
-      // Optimistically append the message
-      setMessages((prev) => [...prev, optimisticMessage]);
-
-      if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
-        socketRef.current.send(
-          JSON.stringify({
-            type: "SEND_MESSAGE",
-            payload: {
-              conversationId: activeChat.id,
-              text: messageText,
-            },
-          })
-        );
-      } else {
-        // Fallback to REST API if socket is disconnected
-        try {
-          await api.post("/chat/message", {
-            conversationId: activeChat.id,
-            text: messageText,
-          });
-        } catch (err) {
-          console.error("❌ [CLIENT] Send message REST error:", err);
-          // Remove the optimistic message on failure
-          setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
-          toast.error("Failed to send message");
-        }
-      }
-    } else {
-      // Starting a brand new conversation
+    // Editing an existing message
+    if (editingId) {
       try {
-        const res = await api.post("/chat/message", {
-          recipientId: activeChat.user.id,
-          text: messageText,
-        });
-
-        if (res.data.success) {
-          const { newMessage } = res.data;
-          
-          // Re-fetch conversations list to include the newly created conversation
-          await fetchConversations();
-
-          // Set active chat to the new conversation
-          setActiveChat({
-            id: newMessage.conversationId,
-            user: activeChat.user,
-            lastMessage: newMessage.text,
-            updatedAt: newMessage.createdAt,
-          });
-        }
+        const res = await api.patch(`/chat/message/${editingId}`, { text: messageText });
+        if (res.data.success) setMessages((prev) => mergeMessage(prev, res.data.message));
+        cancelComposerMode();
       } catch (err) {
-        console.error("❌ [CLIENT] Error initializing new chat:", err);
-        toast.error("Failed to start new conversation");
+        toast.error(err.response?.data?.message || "Failed to edit message");
       }
+      return;
+    }
+
+    const clientId = newClientId();
+    const replyTarget = replyingTo;
+    setInputText("");
+    setReplyingTo(null);
+
+    if (activeChat.id) {
+      const payload = {
+        conversationId: activeChat.id,
+        text: messageText,
+        clientId,
+        ...(replyTarget ? { replyToId: replyTarget.id } : {}),
+      };
+      setMessages((prev) =>
+        mergeMessage(prev, {
+          id: `opt-${clientId}`,
+          clientId,
+          conversationId: activeChat.id,
+          senderId: user.id,
+          text: messageText,
+          createdAt: new Date().toISOString(),
+          sender: { id: user.id, name: user.name, username: user.username },
+          replyTo: replyTarget
+            ? { id: replyTarget.id, senderName: replyTarget.sender?.name, text: replyTarget.text.slice(0, 200) }
+            : null,
+          reactions: [],
+          sending: true,
+        })
+      );
+      dispatchSend(payload);
+      return;
+    }
+
+    // Starting a brand new conversation
+    try {
+      const res = await api.post("/chat/message", { recipientId: activeChat.user.id, text: messageText, clientId });
+      if (res.data.success) {
+        const { newMessage } = res.data;
+        await fetchConversations();
+        setActiveChat({
+          id: newMessage.conversationId,
+          user: activeChat.user,
+          lastMessage: newMessage.text,
+          updatedAt: newMessage.createdAt,
+        });
+      }
+    } catch (err) {
+      console.error("❌ [CLIENT] Error initializing new chat:", err);
+      setInputText(messageText);
+      toast.error(err.response?.data?.message || "Failed to start new conversation");
     }
   };
 
@@ -624,6 +860,23 @@ const Chat = () => {
             <div className="flex-1 relative overflow-hidden flex flex-col bg-brand-surface/20">
               <AmbientEffects emotion={themeMode === "disabled" ? "none" : (themeMode === "manual" ? lockedTheme : activeEmotion)} />
               <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-transparent relative z-10 messages-feed-bg">
+                {connectionState === "offline" && (
+                  <div role="status" className="text-center text-[10px] font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded-xl py-1.5">
+                    Connection lost. Reconnecting... Messages you send are kept and retried.
+                  </div>
+                )}
+                {nextCursor && !loadingMessages && (
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={loadOlderMessages}
+                      disabled={loadingOlder}
+                      className="text-[10px] font-bold text-gray-500 hover:text-gray-700 underline disabled:opacity-50"
+                    >
+                      {loadingOlder ? "Loading..." : "Load earlier messages"}
+                    </button>
+                  </div>
+                )}
                 {loadingMessages ? (
                   <div className="flex items-center justify-center py-20 text-xs text-gray-500 font-medium">
                     Loading message history...
@@ -633,40 +886,110 @@ const Chat = () => {
                     Send a sticker or message to start chatting!
                   </div>
                 ) : (
-                  messages.map((msg) => {
-                    const isOutgoing = msg.senderId === user?.id;
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`flex items-start gap-3 max-w-[80%] relative z-10 ${
-                          isOutgoing ? "self-end flex-row-reverse" : ""
-                        }`}
-                      >
-                        {!isOutgoing && <Avatar src={activeChat.user.profileImage} username={activeChat.user.name} size="sm" className="border-2 border-[var(--color-brand-border)] rounded-full" />}
-                        <div className={`flex flex-col ${isOutgoing ? "items-end" : "items-start"}`}>
-                          <div
-                            className={`px-4 py-2 rounded-2xl text-xs font-bold border-2 border-[var(--color-brand-border)] shadow-[2px_2px_0px_0px_var(--color-brand-border)] ${
-                              isOutgoing
-                                ? "bg-brand-primary-light text-[var(--color-brand-border)] rounded-tr-sm"
-                                : "bg-brand-accent text-[var(--color-brand-border)] rounded-tl-sm"
-                            }`}
-                          >
-                            {msg.text}
+                  (() => {
+                    const lastOutgoingId = [...messages].reverse().find((m) => m.senderId === user?.id && !m.sending && !m.failed)?.id;
+                    const peerRead = peerReadAt[activeChat.id] || activeChat.peerLastReadAt;
+                    return messages.map((msg) => {
+                      const isOutgoing = msg.senderId === user?.id;
+                      const canAct = !msg.sending && !msg.failed && !msg.deleted;
+                      const seen = msg.id === lastOutgoingId && peerRead && new Date(peerRead) >= new Date(msg.createdAt);
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`group flex items-start gap-3 max-w-[80%] relative z-10 ${
+                            isOutgoing ? "self-end flex-row-reverse" : ""
+                          }`}
+                        >
+                          {!isOutgoing && <Avatar src={activeChat.user.profileImage} username={activeChat.user.name} size="sm" className="border-2 border-[var(--color-brand-border)] rounded-full" />}
+                          <div className={`flex flex-col ${isOutgoing ? "items-end" : "items-start"}`}>
+                            <div
+                              className={`px-4 py-2 rounded-2xl text-xs font-bold border-2 border-[var(--color-brand-border)] shadow-[2px_2px_0px_0px_var(--color-brand-border)] ${
+                                isOutgoing
+                                  ? "bg-brand-primary-light text-[var(--color-brand-border)] rounded-tr-sm"
+                                  : "bg-brand-accent text-[var(--color-brand-border)] rounded-tl-sm"
+                              } ${msg.sending ? "opacity-60" : ""} ${msg.failed ? "border-red-500" : ""}`}
+                            >
+                              {msg.replyTo && (
+                                <div className="mb-1 pl-2 border-l-2 border-[var(--color-brand-border)]/50 text-[10px] font-semibold opacity-70">
+                                  <span className="block">{msg.replyTo.senderName || "Message"}</span>
+                                  <span className="block truncate max-w-[220px]">{msg.replyTo.deleted ? "Message deleted" : msg.replyTo.text}</span>
+                                </div>
+                              )}
+                              {msg.deleted ? <em className="opacity-60 font-medium">Message deleted</em> : msg.text}
+                            </div>
+
+                            {msg.reactions?.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {msg.reactions.map((r) => (
+                                  <button
+                                    key={r.emoji}
+                                    type="button"
+                                    onClick={() => handleReact(msg, r.emoji)}
+                                    aria-label={`${r.emoji} reaction, ${r.userIds.length}. Click to toggle`}
+                                    className={`text-[10px] px-1.5 py-0.5 rounded-full border ${
+                                      r.userIds.includes(user?.id) ? "border-[var(--color-brand-accent-pink)] bg-pink-50" : "border-zinc-200 bg-white"
+                                    }`}
+                                  >
+                                    {r.emoji} {r.userIds.length}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            <span className="text-[9px] font-bold text-gray-400 mt-1 px-1 flex items-center gap-1.5">
+                              {new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                              {msg.editedAt && !msg.deleted && <span>(edited)</span>}
+                              {msg.sending && <span>Sending...</span>}
+                              {seen && <span>Seen</span>}
+                              {msg.failed && (
+                                <>
+                                  <span className="text-red-500">Not sent</span>
+                                  <button type="button" onClick={() => retryMessage(msg)} className="underline text-red-500">
+                                    Retry
+                                  </button>
+                                </>
+                              )}
+                            </span>
+
+                            {canAct && (
+                              <div className="flex gap-2 mt-0.5 px-1 text-[9px] font-bold text-gray-400 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                <button type="button" onClick={() => setReplyingTo(msg)} className="hover:text-gray-700">Reply</button>
+                                {isOutgoing && (
+                                  <>
+                                    <button type="button" onClick={() => startEditing(msg)} className="hover:text-gray-700">Edit</button>
+                                    <button type="button" onClick={() => handleDeleteMessage(msg)} className="hover:text-red-600">Delete</button>
+                                  </>
+                                )}
+                                {REACTION_CHOICES.map((emoji) => (
+                                  <button key={emoji} type="button" onClick={() => handleReact(msg, emoji)} aria-label={`React ${emoji}`} className="hover:scale-125 transition-transform">
+                                    {emoji}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
-                          <span className="text-[9px] font-bold text-gray-400 mt-1 px-1">
-                            {new Date(msg.createdAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
                         </div>
-                      </div>
-                    );
-                  })
+                      );
+                    });
+                  })()
+                )}
+                {peerTyping && (
+                  <div role="status" aria-live="polite" className="text-[10px] font-bold text-gray-500 px-1">
+                    {activeChat.user.name} is typing...
+                  </div>
                 )}
                 <div ref={messagesEndRef} />
               </div>
             </div>
+
+            {(replyingTo || editingId) && (
+              <div className="px-4 py-2 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 flex items-center justify-between text-[10px] font-semibold text-gray-500">
+                <span className="truncate">
+                  {editingId ? "Editing message" : `Replying to ${replyingTo.sender?.name || "message"}: ${replyingTo.text.slice(0, 80)}`}
+                </span>
+                <button type="button" onClick={cancelComposerMode} className="underline shrink-0 ml-3">Cancel</button>
+              </div>
+            )}
 
             {/* Chat Input footer */}
             <form onSubmit={handleSendMessage} className="p-4 border-t border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 flex items-center gap-3">
@@ -688,7 +1011,9 @@ const Chat = () => {
               <input
                 type="text"
                 value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
+                onChange={handleInputChange}
+                maxLength={4000}
+                aria-label="Message"
                 placeholder="Type a message..."
                 className="flex-1 px-4 py-2.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800/60 text-xs text-zinc-800 dark:text-zinc-100 placeholder-gray-400 focus:outline-none focus:border-[var(--color-brand-accent-pink)] focus:ring-1 focus:ring-[var(--color-brand-accent-pink)]/20 transition-all duration-200"
               />
