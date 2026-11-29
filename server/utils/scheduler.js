@@ -2,6 +2,7 @@ import { prisma } from "../config/prisma.js";
 import { sendMessageToUser } from "../socket/socketHandler.js";
 import { getConversationMemberIds } from "../services/access.js";
 import { serializeMessage } from "./messageFormat.js";
+import { notify } from "../services/notificationService.js";
 
 // Interim DB-polling scheduler. Each item is claimed inside a transaction with a conditional
 // UPDATE, so two instances (or two overlapping ticks) can never deliver the same item twice.
@@ -40,6 +41,11 @@ const deliverScheduledMessages = async (now) => {
       if (message) {
         const memberIds = await getConversationMemberIds(message.conversationId);
         memberIds.forEach((uid) => sendMessageToUser(uid, toPayload(message)));
+        // Tell the author their scheduled message went out (the text is not included).
+        await notify(message.senderId, "SCHEDULED_MESSAGE_SENT", {
+          title: "Your scheduled message was sent",
+          data: { conversationId: message.conversationId },
+        });
       }
     } catch (err) {
       // The transaction rolled back, so the item stays pending and is retried on the next tick.
@@ -80,6 +86,11 @@ const startScheduledCalls = async (now) => {
         const memberIds = await getConversationMemberIds(sc.conversationId);
         memberIds.forEach((uid) => {
           sendMessageToUser(uid, toPayload(message));
+          notify(uid, "CALL_REMINDER", {
+            title: `"${sc.title}" is due now`,
+            body: `Scheduled ${sc.callType} call`,
+            data: { conversationId: sc.conversationId },
+          });
           if (uid !== sc.hostId) {
             sendMessageToUser(uid, {
               type: "CALL_STARTED",

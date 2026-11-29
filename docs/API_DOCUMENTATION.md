@@ -49,6 +49,19 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Notifications
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/notifications?limit=&cursor=&unread=true` | Newest first. Returns `notifications`, `nextCursor`, `unreadCount` |
+| GET | `/notifications/unread-count` | |
+| POST | `/notifications/:id/read` | Owner only; idempotent |
+| POST | `/notifications/read-all` | |
+| GET / PUT | `/notifications/preferences` | `{preferences: {FRIEND_REQUEST: false, ...}}`. Known types only; missing means enabled |
+
+Types: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`, `SCHEDULED_MESSAGE_SENT`, `CALL_REMINDER`. Notifications never contain message text. A disabled type is not stored or sent. Realtime: `NOTIFICATION` event to open sockets. The bell polls the unread count every 30 s. Browser push is not implemented (needs the `web-push` package and VAPID keys). New-message, mention, group and story notifications are not implemented because those features do not exist yet.
+
+The earlier `FRIEND_REQUEST` and `FRIEND_REQUEST_ACCEPTED` socket events are replaced by `NOTIFICATION`.
+
 ## Health
 `GET /healthz` (process up), `GET /readyz` (database reachable).
 

@@ -26,6 +26,10 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (notifications)
+- In-app notifications for friend requests, accepted requests, delivered scheduled messages and call reminders. Bell with unread badge, `/notifications` page with history, mark read / mark all read, per-type preferences.
+- Notification text never includes message content. Browser push is not implemented.
+
 ### Added (friends and blocks)
 - Friend requests (send, accept, decline, cancel), friendships, remove friend, block and unblock. Friends page now uses real data (random mutual counts removed).
 - Blocks hide users from search and close direct conversations between the two users, over REST and WebSocket.

@@ -426,11 +426,8 @@ const Chat = () => {
           if (current && current.id === conversationId) updateEmotion(emotion, confidence);
           break;
         }
-        case "FRIEND_REQUEST":
-          toast(`${data.payload.user.name} sent you a friend request. Open Friends to respond.`, { icon: "👋" });
-          break;
-        case "FRIEND_REQUEST_ACCEPTED":
-          toast.success(`${data.payload.user.name} accepted your friend request`);
+        case "NOTIFICATION":
+          toast(data.payload.title, { icon: "🔔" });
           break;
         case "CALL_STARTED": {
           const callData = data.payload;
