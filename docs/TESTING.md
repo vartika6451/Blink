@@ -17,6 +17,7 @@ Uses Node's built-in runner (Node 20+, `--experimental-test-module-mocks`). No i
 | `aiPrompts.test.js` | Feature catalogue, consent rules, transcript sanitising, output parsing |
 | `aiService.test.js` | No model call without consent, all-member consent, bots excluded, membership, injection containment, error mapping (Gemini replaced by a stub) |
 | `groupRules.test.js`, `groupService.test.js` | Role matrix, friends-only adding, owner succession, last member deletes group, 404 for non-members and direct chats |
+| `callRules.test.js`, `callService.test.js` | Signal validation, TURN credential scheme, state transitions, who can call whom, busy/offline handling, ring/cancel/reject/hangup, signal relay limits |
 | `messageService.test.js` | Idempotent create, concurrent duplicate, reply rules, edit/delete authorization, reactions, read |
 
 `messageService.test.js` runs against a small in-memory stand-in for Prisma. It checks service logic, not SQL. 

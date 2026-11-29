@@ -7,6 +7,7 @@ import { isConversationMember } from "../services/access.js";
 import { createMessage, markConversationRead } from "../services/messageService.js";
 import { broadcastToConversation } from "../services/realtime.js";
 import { assertDirectMessagingAllowed } from "../services/friendService.js";
+import * as calls from "../services/callService.js";
 import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { generateText, isGeminiConfigured } from "../utils/gemini.js";
@@ -90,6 +91,7 @@ export const initSocket = (server) => {
 
     addClient(userId, ws);
     sendJson(ws, { type: "WELCOME", message: "Blink Link Established", userId });
+    calls.handleConnect(userId).catch((err) => console.error("[CALL] reconnect handling failed:", err.message));
 
     let windowStart = Date.now();
     let eventsInWindow = 0;
@@ -125,10 +127,35 @@ export const initSocket = (server) => {
           case "MARK_READ":
             await handleMarkRead(ws, userId, data.payload);
             break;
+          case "CALL_INVITE":
+            await calls.invite(userId, data.payload || {});
+            break;
+          case "CALL_ACCEPT":
+            await calls.accept(userId, data.payload?.callId);
+            break;
+          case "CALL_REJECT":
+            await calls.reject(userId, data.payload?.callId);
+            break;
+          case "CALL_CANCEL":
+            await calls.cancel(userId, data.payload?.callId);
+            break;
+          case "CALL_END":
+            await calls.end(userId, data.payload?.callId);
+            break;
+          case "CALL_SIGNAL":
+            calls.relaySignal(userId, data.payload?.callId, data.payload?.signal);
+            break;
           default:
             sendJson(ws, { type: "ERROR", code: "UNKNOWN_EVENT", message: "Unsupported event" });
         }
       } catch (err) {
+        if (typeof data?.type === "string" && data.type.startsWith("CALL_")) {
+          // Call errors carry a user-presentable message; unexpected ones stay generic.
+          const message = err.status && err.status < 500 ? err.message : "The call could not be completed";
+          if (!err.status || err.status >= 500) console.error("[CALL ERROR]", err.message);
+          sendJson(ws, { type: "CALL_FAILED", payload: { callId: data.payload?.callId || null, message } });
+          return;
+        }
         const clientId = data?.payload?.clientId;
         if (err.status && err.status < 500) {
           sendJson(ws, { type: "ERROR", code: err.status === 404 ? "NOT_FOUND" : err.status === 403 ? "FORBIDDEN" : "INVALID_PAYLOAD", message: err.message, clientId });
@@ -140,7 +167,10 @@ export const initSocket = (server) => {
     });
 
     ws.on("error", (err) => console.error("[SOCKET] connection error:", err.message));
-    ws.on("close", () => removeClient(userId, ws));
+    ws.on("close", () => {
+      removeClient(userId, ws);
+      calls.handleDisconnect(userId);
+    });
   });
 
   return wss;

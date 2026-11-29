@@ -29,6 +29,8 @@ model User {
   blocksMade        UserBlock[]              @relation("Blocker")
   blocksReceived    UserBlock[]              @relation("Blocked")
   notifications     Notification[]
+  callsMade         Call[]                   @relation("Caller")
+  callsReceived     Call[]                   @relation("Callee")
   settings          UserSettings?
 }
 
@@ -56,6 +58,7 @@ model Conversation {
   participants      ConversationParticipant[]
   scheduledMessages ScheduledMessage[]
   scheduledCalls    ScheduledCall[]
+  calls             Call[]
 }
 
 model ConversationParticipant {
@@ -199,6 +202,7 @@ enum NotificationType {
   SCHEDULED_MESSAGE_SENT
   CALL_REMINDER
   GROUP_ADDED
+  MISSED_CALL
 }
 
 // Notifications never contain message text.
@@ -229,4 +233,40 @@ model UserSettings {
   updatedAt         DateTime @updatedAt
 
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum CallType {
+  AUDIO
+  VIDEO
+}
+
+enum CallStatus {
+  RINGING
+  ACTIVE
+  ENDED
+  REJECTED
+  MISSED
+  CANCELLED
+  FAILED
+}
+
+// One-to-one call history. Live call state is in memory; this row is the durable record.
+model Call {
+  id             String       @id @default(uuid())
+  conversationId String
+  callerId       String
+  calleeId       String
+  type           CallType
+  status         CallStatus   @default(RINGING)
+  createdAt      DateTime     @default(now())
+  answeredAt     DateTime?
+  endedAt        DateTime?
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  caller         User         @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee         User         @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@index([callerId, createdAt, id])
+  @@index([calleeId, createdAt, id])
+  @@index([conversationId, createdAt])
 }

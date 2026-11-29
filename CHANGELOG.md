@@ -26,6 +26,11 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (calls)
+- Real one-to-one audio and video calls over WebRTC with WebSocket signalling: ring, accept, decline, cancel, hang up, mute, camera, screen share, device selection, duration, missed-call notifications, call history API, ICE restart on failure. Short-lived TURN credentials (secret stays on the server).
+- One shared WebSocket for the whole dashboard (`SocketContext`), so calls and notifications work on every page. The chat page now subscribes to it.
+- Removed the leftover mock call overlay code. The "scheduled call" reminder flow is unchanged and still only a reminder.
+
 ### Added (groups)
 - Group chats of 3 to 50 people with owner, admin and member roles. Create from friends, rename, add and remove members, promote admins, transfer ownership, leave. Last person out deletes the group.
 - Groups reuse messaging, reactions, replies, read tracking, unread counts and the AI assistant. Group messages show sender names.

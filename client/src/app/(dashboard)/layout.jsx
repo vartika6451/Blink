@@ -8,6 +8,8 @@ import { useTheme } from "../../context/ThemeContext";
 import Sidebar from "../../components/Sidebar";
 import Loader from "../../components/Loader";
 import NotificationBell from "../../components/NotificationBell";
+import { SocketProvider } from "../../context/SocketContext";
+import CallProvider from "../../components/CallManager";
 
 export default function DashboardLayout({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -29,6 +31,8 @@ export default function DashboardLayout({ children }) {
   }
 
   return (
+    <SocketProvider>
+    <CallProvider>
     <div className="flex h-screen w-screen overflow-hidden bg-brand-bg text-[#2E2A25] font-sans relative">
       {/* Theme Toggle Button */}
       <button
@@ -49,5 +53,7 @@ export default function DashboardLayout({ children }) {
         {children}
       </main>
     </div>
+    </CallProvider>
+    </SocketProvider>
   );
 }
