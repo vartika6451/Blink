@@ -11,6 +11,7 @@ import authRoutes from "./routes/auth.js";
 import userRoutes from "./routes/users.js";
 import chatRoutes from "./routes/chat.js";
 import cardRoutes from "./routes/cards.js";
+import friendRoutes from "./routes/friends.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -52,6 +53,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/cards", cardRoutes);
+app.use("/api/friends", friendRoutes);
 
 app.get("/", (req, res) => {
   res.status(200).json({ message: "Welcome to the Blink API", status: "online" });

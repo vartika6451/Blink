@@ -24,6 +24,8 @@ Back up first (`pg_dump`). `messaging_core` only adds columns, tables and indexe
 
 Do not use `prisma db push` against production.
 
+| `20260103000000_friends_blocks` | Additive: `FriendRequest`, `Friendship` (ordered pair, CHECK constraint), `UserBlock`. The CHECK constraints are not modelled in Prisma, so `migrate diff` will not mention them. |
+
 ## Tables
 `User`, `Conversation`, `ConversationParticipant` (unique `userId+conversationId`, `lastReadAt`), `Message` (unique `senderId+clientId`, index `conversationId, createdAt, id`), `MessageReaction` (unique `messageId+userId+emoji`), `ScheduledMessage`, `ScheduledCall`. All foreign keys cascade on delete except `Message.replyToId`, which is set to null.
 

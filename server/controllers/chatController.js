@@ -13,6 +13,7 @@ import {
   getUnreadCounts,
 } from "../services/messageService.js";
 import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
+import { assertDirectMessagingAllowed, isBlockedEitherWay } from "../services/friendService.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { isConversationMember, isUuid } from "../services/access.js";
 import { BOT_USERNAMES } from "../utils/bots.js";
@@ -109,10 +110,14 @@ export const sendMessage = async (req, res, next) => {
       if (!(await isConversationMember(senderId, conversationId))) {
         return res.status(404).json({ success: false, message: "Conversation not found" });
       }
+      await assertDirectMessagingAllowed(senderId, conversationId);
       activeConversationId = conversationId;
     } else if (recipientId) {
       if (!isUuid(recipientId) || recipientId === senderId) {
         return res.status(400).json({ success: false, message: "Invalid recipient" });
+      }
+      if (await isBlockedEitherWay(senderId, recipientId)) {
+        return res.status(404).json({ success: false, message: "Recipient not found" });
       }
       const recipient = await prisma.user.findUnique({ where: { id: recipientId }, select: { id: true } });
       if (!recipient) {

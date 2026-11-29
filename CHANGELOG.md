@@ -26,6 +26,11 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (friends and blocks)
+- Friend requests (send, accept, decline, cancel), friendships, remove friend, block and unblock. Friends page now uses real data (random mutual counts removed).
+- Blocks hide users from search and close direct conversations between the two users, over REST and WebSocket.
+- User search requires 2+ characters in the Add Friend dialog and reports each result's relationship.
+
 ### Added (messaging core)
 - Message idempotency keys (`clientId`), server ACK, safe retry. Failed messages show "Not sent" with Retry.
 - Edit, delete (soft), reply, emoji reactions, typing indicator, read receipts ("Seen"), real unread counts.
