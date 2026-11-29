@@ -12,6 +12,8 @@ Uses Node's built-in runner (Node 20+, `--experimental-test-module-mocks`). No i
 | `middleware.test.js` | Rate limiter, security headers, bot detection |
 | `emotion.test.js` | All 12 moods reachable, fallback, recency weight, cloud classifier off by default |
 | `messageFormat.test.js` | Idempotency key, emoji, cursors, reactions, serialization of deleted messages |
+| `friendService.test.js` | Request/accept/cancel rules, auto-accept, blocks, direct-chat block rule |
+| `notifications.test.js` | Preferences validation, preference-aware delivery, read/mark-all ownership |
 | `messageService.test.js` | Idempotent create, concurrent duplicate, reply rules, edit/delete authorization, reactions, read |
 
 `messageService.test.js` runs against a small in-memory stand-in for Prisma. It checks service logic, not SQL. 

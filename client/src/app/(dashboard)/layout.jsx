@@ -7,6 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import Sidebar from "../../components/Sidebar";
 import Loader from "../../components/Loader";
+import NotificationBell from "../../components/NotificationBell";
 
 export default function DashboardLayout({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -37,6 +38,8 @@ export default function DashboardLayout({ children }) {
       >
         {isDark ? <Sun size={15} /> : <Moon size={15} />}
       </button>
+
+      <NotificationBell />
 
       {/* App Sidebar */}
       <Sidebar />

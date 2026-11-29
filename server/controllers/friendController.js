@@ -9,7 +9,7 @@ import {
   listRequests,
   listBlocked,
 } from "../services/friendService.js";
-import { sendMessageToUser } from "../socket/registry.js";
+import { notify } from "../services/notificationService.js";
 
 const wrap = (fn) => async (req, res, next) => {
   try {
@@ -19,7 +19,10 @@ const wrap = (fn) => async (req, res, next) => {
   }
 };
 
-const publicSelf = (u) => ({ id: u.id, name: u.name, username: u.username, profileImage: u.profileImage });
+const notifyRequest = (me, otherUserId) =>
+  notify(otherUserId, "FRIEND_REQUEST", { title: `${me.name} sent you a friend request`, data: { userId: me.id } });
+const notifyAccepted = (me, otherUserId) =>
+  notify(otherUserId, "FRIEND_REQUEST_ACCEPTED", { title: `${me.name} accepted your friend request`, data: { userId: me.id } });
 
 export const getFriends = wrap(async (req, res) => {
   res.json({ success: true, friends: await listFriends(req.user.id) });
@@ -31,20 +34,14 @@ export const getRequests = wrap(async (req, res) => {
 
 export const createRequest = wrap(async (req, res) => {
   const result = await sendFriendRequest(req.user.id, req.body?.userId);
-  if (result.status === "ACCEPTED") {
-    sendMessageToUser(result.otherUserId, { type: "FRIEND_REQUEST_ACCEPTED", payload: { user: publicSelf(req.user) } });
-  } else {
-    sendMessageToUser(result.otherUserId, {
-      type: "FRIEND_REQUEST",
-      payload: { id: result.request.id, user: publicSelf(req.user), createdAt: result.request.createdAt },
-    });
-  }
+  if (result.status === "ACCEPTED") await notifyAccepted(req.user, result.otherUserId);
+  else await notifyRequest(req.user, result.otherUserId);
   res.status(201).json({ success: true, status: result.status, requestId: result.request.id });
 });
 
 export const acceptRequest = wrap(async (req, res) => {
   const result = await respondToRequest(req.user.id, req.params.requestId, true);
-  sendMessageToUser(result.otherUserId, { type: "FRIEND_REQUEST_ACCEPTED", payload: { user: publicSelf(req.user) } });
+  await notifyAccepted(req.user, result.otherUserId);
   res.json({ success: true, status: "ACCEPTED" });
 });
 
