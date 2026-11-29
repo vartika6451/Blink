@@ -11,6 +11,7 @@ const TYPE_LABELS = {
   FRIEND_REQUEST_ACCEPTED: "Friend request accepted",
   SCHEDULED_MESSAGE_SENT: "Scheduled message sent",
   CALL_REMINDER: "Scheduled call reminders",
+  GROUP_ADDED: "Added to a group",
 };
 
 const NotificationsPage = () => {

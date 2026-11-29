@@ -27,6 +27,7 @@ Do not use `prisma db push` against production.
 | `20260103000000_friends_blocks` | Additive: `FriendRequest`, `Friendship` (ordered pair, CHECK constraint), `UserBlock`. The CHECK constraints are not modelled in Prisma, so `migrate diff` will not mention them. |
 | `20260104000000_notifications` | Additive: `Notification`, `UserSettings` (notification preferences as JSON). |
 | `20260105000000_ai_consent` | Additive: `UserSettings.aiConsent` (default false) and `aiConsentAt`. |
+| `20260106000000_groups` | Additive: `ConversationType`, `GroupRole`, `Conversation.type/description/imageUrl/createdById`, `ConversationParticipant.role`, `NotificationType.GROUP_ADDED`. Existing rows become DIRECT / MEMBER. |
 
 ## Tables
 `User`, `Conversation`, `ConversationParticipant` (unique `userId+conversationId`, `lastReadAt`), `Message` (unique `senderId+clientId`, index `conversationId, createdAt, id`), `MessageReaction` (unique `messageId+userId+emoji`), `ScheduledMessage`, `ScheduledCall`. All foreign keys cascade on delete except `Message.replyToId`, which is set to null.

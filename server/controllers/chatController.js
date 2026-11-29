@@ -46,9 +46,11 @@ export const getConversations = async (req, res, next) => {
       include: {
         participants: {
           where: { userId: { not: userId } },
+          take: 1, // direct chats have exactly one other person; groups do not use it
           include: { user: { select: { id: true, name: true, username: true, profileImage: true } } },
         },
         messages: { orderBy: { createdAt: "desc" }, take: 1 },
+        _count: { select: { participants: true } },
       },
       orderBy: { updatedAt: "desc" },
     });
@@ -56,12 +58,30 @@ export const getConversations = async (req, res, next) => {
     const unreadByConversation = await getUnreadCounts(userId);
 
     const formattedConversations = conversations.map((c) => {
-      const otherUser = c.participants[0]?.user;
-      const lastMsg = c.messages[0];
-      const isOnline = clients.has(otherUser?.id) || BOT_USERNAMES.includes(otherUser?.username);
-
-      return {
+      const base = {
         id: c.id,
+        lastMessage: c.messages[0] ? (c.messages[0].deletedAt ? "Message deleted" : c.messages[0].text) : "No messages yet",
+        updatedAt: c.updatedAt.toISOString(),
+        unread: unreadByConversation.get(c.id) || 0,
+      };
+
+      if (c.type === "GROUP") {
+        // The client renders chats through `user`, so a group presents itself in that shape.
+        return {
+          ...base,
+          isGroup: true,
+          memberCount: c._count.participants,
+          description: c.description,
+          user: { id: c.id, name: c.title || "Group", username: "group", status: "online", profileImage: c.imageUrl || "" },
+          peerLastReadAt: null,
+        };
+      }
+
+      const otherUser = c.participants.find((p) => p.userId !== userId)?.user;
+      const isOnline = clients.has(otherUser?.id) || BOT_USERNAMES.includes(otherUser?.username);
+      return {
+        ...base,
+        isGroup: false,
         user: {
           id: otherUser?.id || "unknown",
           name: otherUser?.name || "Blink User",
@@ -69,11 +89,8 @@ export const getConversations = async (req, res, next) => {
           status: isOnline ? "online" : "offline",
           profileImage: otherUser?.profileImage || "",
         },
-        lastMessage: lastMsg ? (lastMsg.deletedAt ? "Message deleted" : lastMsg.text) : "No messages yet",
-        updatedAt: c.updatedAt.toISOString(),
-        unread: unreadByConversation.get(c.id) || 0,
         // When the other participant last opened the conversation; drives the "Seen" marker.
-        peerLastReadAt: c.participants[0]?.lastReadAt?.toISOString() || null,
+        peerLastReadAt: c.participants.find((p) => p.userId !== userId)?.lastReadAt?.toISOString() || null,
       };
     });
 
@@ -127,6 +144,7 @@ export const sendMessage = async (req, res, next) => {
       // Reuse an existing two-person conversation only (never a larger conversation).
       const candidates = await prisma.conversation.findMany({
         where: {
+          type: "DIRECT",
           AND: [{ participants: { some: { userId: senderId } } }, { participants: { some: { userId: recipientId } } }],
         },
         select: { id: true, _count: { select: { participants: true } } },
@@ -137,7 +155,7 @@ export const sendMessage = async (req, res, next) => {
         activeConversationId = existing.id;
       } else {
         const created = await prisma.conversation.create({
-          data: { participants: { create: [{ userId: senderId }, { userId: recipientId }] } },
+          data: { type: "DIRECT", participants: { create: [{ userId: senderId }, { userId: recipientId }] } },
         });
         activeConversationId = created.id;
       }

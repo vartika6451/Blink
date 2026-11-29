@@ -26,6 +26,11 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (groups)
+- Group chats of 3 to 50 people with owner, admin and member roles. Create from friends, rename, add and remove members, promote admins, transfer ownership, leave. Last person out deletes the group.
+- Groups reuse messaging, reactions, replies, read tracking, unread counts and the AI assistant. Group messages show sender names.
+- Fix: a two-person group is never confused with a direct chat; removed members stop being able to send immediately.
+
 ### Added (AI assistant)
 - Opt-in AI assistant: summarize, action items, key information, suggested replies, explain, translate, grammar fix, professional and casual rewrite. Results are labelled AI-generated and are never sent as messages automatically.
 - Consent model: nothing leaves the server without the requester's consent; reading a conversation needs every human member's consent. Rate limits per user.

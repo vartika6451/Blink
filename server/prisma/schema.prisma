@@ -32,9 +32,24 @@ model User {
   settings          UserSettings?
 }
 
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum GroupRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
 model Conversation {
   id                String                 @id @default(uuid())
+  type              ConversationType       @default(DIRECT)
   title             String?
+  description       String?
+  imageUrl          String?
+  createdById       String?
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
   messages          Message[]
@@ -50,6 +65,8 @@ model ConversationParticipant {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   joinedAt       DateTime     @default(now())
+  // Only meaningful in GROUP conversations.
+  role           GroupRole    @default(MEMBER)
   // Messages from others created after this instant count as unread.
   lastReadAt     DateTime     @default(now())
 
@@ -181,6 +198,7 @@ enum NotificationType {
   FRIEND_REQUEST_ACCEPTED
   SCHEDULED_MESSAGE_SENT
   CALL_REMINDER
+  GROUP_ADDED
 }
 
 // Notifications never contain message text.
