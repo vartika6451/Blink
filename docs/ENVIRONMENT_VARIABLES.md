@@ -1,0 +1,25 @@
+# Environment variables
+
+## Server (`server/.env`)
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `JWT_SECRET` | yes | 32+ random characters; the server exits if missing, short or a placeholder |
+| `CORS_ORIGINS` | production | Comma-separated exact frontend origins (also used for WebSocket origin checks). Never `*` |
+| `PORT` | no | Default 5001 |
+| `NODE_ENV` | no | `production` hides stack traces and requires `CORS_ORIGINS` |
+| `JWT_EXPIRES_IN` | no | Default `7d` |
+| `TRUST_PROXY` | no | Set to `1` behind one reverse proxy so rate limits see real client IPs |
+| `GOOGLE_CLIENT_ID` | no | Enables Google sign-in. Must equal the client value |
+| `GEMINI_API_KEY` | no | Enables the AI assistant and the Jarvis/Copilot bots' model replies. Server-side only |
+| `GEMINI_MODEL` | no | Default `gemini-2.5-flash` |
+| `ALLOW_CLOUD_AI_CLASSIFICATION` | no | `true` sends recent chat text to Gemini for mood detection. Default off. Do not enable without telling users |
+| `WS_MAX_CONNECTIONS` | no | WebSocket cap per process, default 5000 |
+
+## Client (`client/.env.local`)
+Everything prefixed `NEXT_PUBLIC_` is visible in the browser. Never put secrets here.
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | API base, e.g. `http://localhost:5001/api` |
+| `NEXT_PUBLIC_WS_URL` | WebSocket base, e.g. `ws://localhost:5001` (use `wss://` in production) |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Optional; empty hides Google sign-in |

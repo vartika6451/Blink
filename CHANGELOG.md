@@ -26,6 +26,11 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (AI assistant)
+- Opt-in AI assistant: summarize, action items, key information, suggested replies, explain, translate, grammar fix, professional and casual rewrite. Results are labelled AI-generated and are never sent as messages automatically.
+- Consent model: nothing leaves the server without the requester's consent; reading a conversation needs every human member's consent. Rate limits per user.
+- Settings: "AI Assistant & Privacy" switch. The dead "info" button in the chat header became the AI button.
+
 ### Added (notifications)
 - In-app notifications for friend requests, accepted requests, delivered scheduled messages and call reminders. Bell with unread badge, `/notifications` page with history, mark read / mark all read, per-type preferences.
 - Notification text never includes message content. Browser push is not implemented.

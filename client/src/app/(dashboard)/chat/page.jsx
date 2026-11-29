@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Clock, Calendar, X, VideoOff } from "lucide-react";
+import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Clock, Calendar, X, VideoOff, Sparkles } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import api from "../../../utils/api";
 import Avatar from "../../../components/Avatar";
@@ -12,6 +12,7 @@ import Modal from "../../../components/Modal";
 import { toast } from "react-hot-toast";
 import { useTheme } from "../../../context/ThemeContext";
 import AmbientEffects from "../../../components/AmbientEffects";
+import AiAssistModal from "../../../components/AiAssistModal";
 
 const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -58,6 +59,8 @@ const Chat = () => {
   const [peerReadAt, setPeerReadAt] = useState({});
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiTarget, setAiTarget] = useState(null);
   const userRef = useRef(user);
   userRef.current = user;
   const pendingRef = useRef(new Map()); // clientId -> payload awaiting server ACK
@@ -853,8 +856,16 @@ const Chat = () => {
                   >
                     <Video size={14} />
                   </button>
-                  <button className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/60 text-zinc-400 hover:text-[var(--color-brand-accent-pink)] hover:bg-zinc-50 dark:hover:bg-zinc-800/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center">
-                    <Info size={14} />
+                  <button
+                    onClick={() => {
+                      setAiTarget(null);
+                      setAiOpen(true);
+                    }}
+                    aria-label="AI Assistant"
+                    title="AI Assistant"
+                    className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/60 text-zinc-400 hover:text-[var(--color-brand-accent-pink)] hover:bg-zinc-50 dark:hover:bg-zinc-800/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center"
+                  >
+                    <Sparkles size={14} />
                   </button>
                 </div>
               </div>
@@ -957,6 +968,7 @@ const Chat = () => {
                             {canAct && (
                               <div className="flex gap-2 mt-0.5 px-1 text-[9px] font-bold text-gray-400 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                 <button type="button" onClick={() => setReplyingTo(msg)} className="hover:text-gray-700">Reply</button>
+                                <button type="button" onClick={() => { setAiTarget({ id: msg.id, text: msg.text.slice(0, 120) }); setAiOpen(true); }} className="hover:text-gray-700">AI</button>
                                 {isOutgoing && (
                                   <>
                                     <button type="button" onClick={() => startEditing(msg)} className="hover:text-gray-700">Edit</button>
@@ -1396,6 +1408,18 @@ const Chat = () => {
           </form>
         </div>
       </Modal>
+
+      <AiAssistModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        conversationId={activeChat?.id || null}
+        draftText={inputText}
+        targetMessage={aiTarget}
+        onUseText={(text) => {
+          setEditingId(null);
+          setInputText(text.slice(0, 4000));
+        }}
+      />
 
       {/* Active Call Overlay */}
       {activeCall && (

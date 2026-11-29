@@ -62,6 +62,22 @@ Types: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`, `SCHEDULED_MESSAGE_SENT`, `C
 
 The earlier `FRIEND_REQUEST` and `FRIEND_REQUEST_ACCEPTED` socket events are replaced by `NOTIFICATION`.
 
+## AI assistant
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/ai/status` | `{aiConsent, aiConsentAt, configured}` (`configured` = server has `GEMINI_API_KEY`) |
+| PUT | `/ai/settings` | `{aiConsent: boolean}` |
+| POST | `/ai/assist` | `{feature, conversationId?, messageId?, text?, language?}`. 6/min and 40/hour per user |
+
+Features: `summarize`, `action_items`, `key_info`, `suggest_replies` (conversation); `explain`, `translate` with `messageId` (message); `grammar`, `rewrite_professional`, `rewrite_casual`, `translate` with `text`+`language` (draft, max 2000 chars). Responses always carry `ai: true` with `text` or `suggestions`.
+
+Privacy rules, enforced on the server:
+- Nothing is sent to Gemini unless the requester has `aiConsent`.
+- Conversation and message features also need `aiConsent` from every other non-bot member (403 otherwise). Draft features need only the requester.
+- Non-members get 404. Message text is never logged.
+- Conversation text goes to the model as data inside `<conversation>` tags with control characters, newlines and closing tags removed, plus a system instruction to ignore instructions inside it. This reduces prompt injection; it cannot eliminate it, so output is shown as text only and labelled AI-generated.
+- 503 when `GEMINI_API_KEY` is missing; 502 when Gemini fails.
+
 ## Health
 `GET /healthz` (process up), `GET /readyz` (database reachable).
 
