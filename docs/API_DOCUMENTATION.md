@@ -65,6 +65,9 @@ Direct-chat endpoints (`/chat/message`, history, reactions, read, AI) work uncha
 
 Not built: invitation links, announcements, group images, per-group permissions, hiding history from new members.
 
+## Calls
+`GET /calls/ice-servers` returns `{iceServers, turnConfigured}` with per-user, one-hour TURN credentials (never cached). `GET /calls/history?limit=&cursor=` returns `{calls, nextCursor}` with `type`, `status`, `direction`, `peer`, `durationSeconds`. Signalling happens over the WebSocket, see `docs/CALLING.md`.
+
 ## Notifications
 | Method | Path | Notes |
 |---|---|---|

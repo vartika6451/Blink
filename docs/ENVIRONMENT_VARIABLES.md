@@ -14,6 +14,7 @@
 | `GEMINI_API_KEY` | no | Enables the AI assistant and the Jarvis/Copilot bots' model replies. Server-side only |
 | `GEMINI_MODEL` | no | Default `gemini-2.5-flash` |
 | `ALLOW_CLOUD_AI_CLASSIFICATION` | no | `true` sends recent chat text to Gemini for mood detection. Default off. Do not enable without telling users |
+| `STUN_URLS` / `TURN_URLS` / `TURN_SECRET` | Calling. See `docs/CALLING.md`. `TURN_SECRET` is server-only |
 | `WS_MAX_CONNECTIONS` | no | WebSocket cap per process, default 5000 |
 
 ## Client (`client/.env.local`)

@@ -28,6 +28,7 @@ Do not use `prisma db push` against production.
 | `20260104000000_notifications` | Additive: `Notification`, `UserSettings` (notification preferences as JSON). |
 | `20260105000000_ai_consent` | Additive: `UserSettings.aiConsent` (default false) and `aiConsentAt`. |
 | `20260106000000_groups` | Additive: `ConversationType`, `GroupRole`, `Conversation.type/description/imageUrl/createdById`, `ConversationParticipant.role`, `NotificationType.GROUP_ADDED`. Existing rows become DIRECT / MEMBER. |
+| `20260107000000_calls` | Additive: `Call`, `CallType`, `CallStatus`, `NotificationType.MISSED_CALL`. |
 
 ## Tables
 `User`, `Conversation`, `ConversationParticipant` (unique `userId+conversationId`, `lastReadAt`), `Message` (unique `senderId+clientId`, index `conversationId, createdAt, id`), `MessageReaction` (unique `messageId+userId+emoji`), `ScheduledMessage`, `ScheduledCall`. All foreign keys cascade on delete except `Message.replyToId`, which is set to null.

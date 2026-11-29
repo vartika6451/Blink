@@ -11,6 +11,8 @@ import Button from "../../../components/Button";
 import Modal from "../../../components/Modal";
 import { toast } from "react-hot-toast";
 import { useTheme } from "../../../context/ThemeContext";
+import { useSocket } from "../../../context/SocketContext";
+import { useCalls } from "../../../components/CallManager";
 import AmbientEffects from "../../../components/AmbientEffects";
 import AiAssistModal from "../../../components/AiAssistModal";
 import NewGroupModal from "../../../components/NewGroupModal";
@@ -56,7 +58,6 @@ const Chat = () => {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [nextCursor, setNextCursor] = useState(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [connectionState, setConnectionState] = useState("connecting");
   const [peerTyping, setPeerTyping] = useState(false);
   const [peerReadAt, setPeerReadAt] = useState({});
   const [replyingTo, setReplyingTo] = useState(null);
@@ -89,12 +90,6 @@ const Chat = () => {
   const [scheduledCallType, setScheduledCallType] = useState("video");
   const [scheduledCallTime, setScheduledCallTime] = useState("");
 
-  // Active Call Screen Mockup State
-  const [activeCall, setActiveCall] = useState(null);
-  const [callTimer, setCallTimer] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
-  const [isCameraOff, setIsCameraOff] = useState(false);
-  const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [incomingCall, setIncomingCall] = useState(null);
 
   // Scheduled Items Drawer State
@@ -131,32 +126,14 @@ const Chat = () => {
     }
   }, [activeChat, isScheduledDrawerOpen]);
 
-  // Call handling functions
-  // Live audio/video calling (WebRTC) is not implemented yet. Never present a call as connected.
-  const handleStartInstantCall = () => {
-    toast("Live calls are not available yet. You can schedule a call reminder instead.", { icon: "ℹ️" });
-  };
-
-  // Timer useEffect for active call duration
-  useEffect(() => {
-    let interval;
-    if (activeCall && activeCall.status === "CONNECTED") {
-      interval = setInterval(() => {
-        setCallTimer((prev) => prev + 1);
-      }, 1000);
-    } else {
-      setCallTimer(0);
-    }
-    return () => clearInterval(interval);
-  }, [activeCall]);
-
   const formatDuration = (seconds) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  const socketRef = useRef(null);
+  const { send: socketSend, isOpen: socketIsOpen, subscribe, subscribeOpen, connectionState } = useSocket();
+  const { startCall, callsAvailable } = useCalls();
   const activeChatRef = useRef(activeChat);
   const messagesEndRef = useRef(null);
 
@@ -301,10 +278,7 @@ const Chat = () => {
   const markActiveRead = (conversationId) => {
     if (!conversationId || document.visibilityState !== "visible") return;
     setConversations((prev) => prev.map((c) => (c.id === conversationId ? { ...c, unread: 0 } : c)));
-    const socket = socketRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "MARK_READ", payload: { conversationId } }));
-    } else {
+    if (!socketSend({ type: "MARK_READ", payload: { conversationId } })) {
       api.post(`/chat/conversation/${conversationId}/read`).catch(() => {});
     }
   };
@@ -335,13 +309,9 @@ const Chat = () => {
     }
   };
 
-  // WebSocket with automatic reconnect (exponential backoff) and recovery of missed events.
+  // Realtime events arrive through the shared socket (see SocketContext).
   useEffect(() => {
-    if (!localStorage.getItem("blink_token")) return;
-    let closedByUs = false;
-    let attempt = 0;
-    let reconnectTimer = null;
-    let hasConnectedBefore = false;
+    let hasOpenedBefore = false;
 
     const recoverMissed = async () => {
       try {
@@ -457,55 +427,18 @@ const Chat = () => {
       }
     };
 
-    const connect = () => {
-      const token = localStorage.getItem("blink_token");
-      if (!token) return;
-      const wsBase =
-        process.env.NEXT_PUBLIC_WS_URL ||
-        `${window.location.protocol === "https:" ? "wss:" : "ws:"}//localhost:5001`;
-      const socket = new WebSocket(`${wsBase}?token=${encodeURIComponent(token)}`);
-      socketRef.current = socket;
-      setConnectionState("connecting");
-
-      socket.onopen = () => {
-        attempt = 0;
-        setConnectionState("online");
-        if (hasConnectedBefore) recoverMissed();
-        hasConnectedBefore = true;
-        // Messages sent but never acknowledged are re-sent. The idempotency key prevents duplicates.
-        for (const payload of pendingRef.current.values()) {
-          socket.send(JSON.stringify({ type: "SEND_MESSAGE", payload }));
-        }
-      };
-
-      socket.onmessage = (event) => {
-        try {
-          handleEvent(JSON.parse(event.data));
-        } catch (err) {
-          console.error("Failed to handle socket event:", err);
-        }
-      };
-
-      socket.onclose = () => {
-        if (socketRef.current === socket) socketRef.current = null;
-        if (closedByUs) return;
-        setConnectionState("offline");
-        const delay = Math.min(30000, 1000 * 2 ** attempt) + Math.random() * 500;
-        attempt += 1;
-        reconnectTimer = setTimeout(connect, delay);
-      };
-    };
-
-    connect();
+    const unsubscribe = subscribe(handleEvent);
+    const unsubscribeOpen = subscribeOpen((isReconnect) => {
+      if (isReconnect || hasOpenedBefore) recoverMissed();
+      hasOpenedBefore = true;
+      // Messages sent but never acknowledged are re-sent. The idempotency key prevents duplicates.
+      for (const payload of pendingRef.current.values()) socketSend({ type: "SEND_MESSAGE", payload });
+    });
 
     return () => {
-      closedByUs = true;
-      clearTimeout(reconnectTimer);
+      unsubscribe();
+      unsubscribeOpen();
       clearTimeout(typingTimerRef.current);
-      const socket = socketRef.current;
-      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-        socket.close();
-      }
     };
   }, []);
 
@@ -559,10 +492,9 @@ const Chat = () => {
 
   // Send over the socket when open (acknowledged by ACK), otherwise fall back to REST.
   const dispatchSend = (payload) => {
-    const socket = socketRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN) {
+    if (socketIsOpen()) {
       pendingRef.current.set(payload.clientId, payload);
-      socket.send(JSON.stringify({ type: "SEND_MESSAGE", payload }));
+      socketSend({ type: "SEND_MESSAGE", payload });
       setTimeout(() => {
         // No ACK after 15 s: show it as failed. A later ACK still resolves it.
         if (pendingRef.current.has(payload.clientId)) markFailed(payload.clientId);
@@ -583,12 +515,11 @@ const Chat = () => {
   };
 
   const emitTyping = () => {
-    const socket = socketRef.current;
-    if (!activeChat?.id || !socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!activeChat?.id || !socketIsOpen()) return;
     const now = Date.now();
     if (now - lastTypingSentRef.current < 2000) return; // at most one event per 2 s
     lastTypingSentRef.current = now;
-    socket.send(JSON.stringify({ type: "TYPING", payload: { conversationId: activeChat.id, isTyping: true } }));
+    socketSend({ type: "TYPING", payload: { conversationId: activeChat.id, isTyping: true } });
   };
 
   const handleInputChange = (e) => {
@@ -1324,36 +1255,43 @@ const Chat = () => {
         size="md"
       >
         <div className="space-y-6">
-          {/* Instant Call Row */}
+          {/* Live call row */}
           <div className="p-4 rounded-2xl bg-brand-primary-light/40 border-2 border-dashed border-[var(--color-brand-border)] flex flex-col items-center gap-3 text-center">
-            <h4 className="font-retro text-xs font-black text-[var(--color-brand-border)]">LIVE CALLS (COMING SOON)</h4>
-            <p className="text-[10px] text-gray-500 font-semibold max-w-[300px]">
-              Live audio and video calls are not available yet. Schedule a call reminder with {activeChat?.user?.name} below.
-            </p>
+            <h4 className="font-retro text-xs font-black text-[var(--color-brand-border)]">CALL NOW</h4>
+            {activeChat?.isGroup ? (
+              <p className="text-[10px] text-gray-500 font-semibold max-w-[300px]">Live calls work in one-to-one chats. You can still schedule a call reminder for the group below.</p>
+            ) : !activeChat?.id ? (
+              <p className="text-[10px] text-gray-500 font-semibold max-w-[300px]">Send a first message to start this conversation, then you can call.</p>
+            ) : !callsAvailable ? (
+              <p className="text-[10px] text-gray-500 font-semibold max-w-[300px]">Your browser does not support calling (WebRTC).</p>
+            ) : (
+              <p className="text-[10px] text-gray-500 font-semibold max-w-[300px]">
+                Rings {activeChat?.user?.name} if they are online. Your browser will ask for microphone{" "}
+                {"and camera access."}
+              </p>
+            )}
             <div className="flex gap-2.5">
               <Button
                 variant="primary"
-                disabled
-                title="Live calls are not available yet"
+                disabled={!activeChat?.id || activeChat?.isGroup || !callsAvailable}
                 onClick={() => {
                   setIsCallModalOpen(false);
-                  handleStartInstantCall("audio");
+                  startCall(activeChat, "audio");
                 }}
                 iconBefore={<Phone size={14} />}
               >
-                Instant Audio
+                Audio call
               </Button>
               <Button
                 variant="accent"
-                disabled
-                title="Live calls are not available yet"
+                disabled={!activeChat?.id || activeChat?.isGroup || !callsAvailable}
                 onClick={() => {
                   setIsCallModalOpen(false);
-                  handleStartInstantCall("video");
+                  startCall(activeChat, "video");
                 }}
                 iconBefore={<Video size={14} />}
               >
-                Instant Video
+                Video call
               </Button>
             </div>
           </div>
@@ -1479,171 +1417,6 @@ const Chat = () => {
           setInputText(text.slice(0, 4000));
         }}
       />
-
-      {/* Active Call Overlay */}
-      {activeCall && (
-        <div className="fixed inset-0 bg-black/90 backdrop-blur-md flex flex-col items-center justify-between p-8 z-50 animate-fade-in font-sans text-white">
-          <div className="text-center mt-6">
-            <span className="text-[9px] tracking-widest font-black uppercase text-brand-primary bg-brand-primary/10 border border-brand-primary/20 px-2 py-0.5 rounded-md">
-              SECURE BLINK STREAM ({activeCall.type.toUpperCase()})
-            </span>
-            <h2 className="text-xl font-bold tracking-tight text-white mt-3 uppercase">
-              {activeCall.title}
-            </h2>
-            <p className="text-xs text-brand-text-secondary mt-1">
-              With {activeChat?.user?.name || "Blink Friend"} • {formatDuration(callTimer)}
-            </p>
-          </div>
-
-          <div className="flex-1 flex items-center justify-center relative w-full max-w-xl aspect-video rounded-3xl border-3 border-[var(--color-brand-border)] bg-zinc-950 overflow-hidden shadow-2xl">
-            <div className="absolute top-[20%] left-[25%] w-48 h-48 rounded-full bg-brand-primary/20 blur-[60px]" />
-            <div className="absolute bottom-[20%] right-[25%] w-48 h-48 rounded-full bg-brand-accent/20 blur-[60px]" />
-
-            {activeCall.type === "video" && !isCameraOff ? (
-              <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-gradient-to-tr from-zinc-900 to-indigo-950/80">
-                {isScreenSharing ? (
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="w-16 h-16 rounded-2xl bg-brand-primary/20 border border-brand-primary/30 flex items-center justify-center text-brand-primary animate-pulse">
-                      <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                      </svg>
-                    </div>
-                    <span className="text-xs font-semibold text-zinc-400">Sharing your screen...</span>
-                  </div>
-                ) : (
-                  <div className="relative w-full h-full">
-                    <div className="absolute inset-0 flex items-center justify-center opacity-30 select-none">
-                      <div className="w-20 h-20 rounded-full border border-white/10 flex items-center justify-center">
-                        <Video size={40} className="text-zinc-500" />
-                      </div>
-                    </div>
-
-                    <div className="absolute bottom-4 right-4 w-32 aspect-video rounded-xl border border-zinc-700 bg-zinc-900 overflow-hidden shadow-md flex items-center justify-center text-[10px] font-bold text-zinc-500">
-                      Local Cam
-                    </div>
-
-                    <div className="absolute top-4 left-4 flex items-center gap-1.5 px-2 py-0.5 bg-black/60 border border-zinc-700 rounded-md text-[9px] font-bold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-brand-danger animate-pulse" /> LIVE STREAM
-                    </div>
-
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
-                      <Avatar
-                        src={activeChat?.user?.profileImage}
-                        username={activeChat?.user?.name || "Blink"}
-                        size="lg"
-                        className="w-24 h-24 border-3 border-brand-primary rounded-full shadow-lg"
-                      />
-                      <span className="text-xs font-bold text-white tracking-wide bg-black/40 px-3 py-1 rounded-full border border-white/5">
-                        {activeChat?.user?.name}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-6">
-                <div className="relative flex items-center justify-center">
-                  <span className="absolute inline-flex h-32 w-32 rounded-full bg-brand-primary/20 animate-ping opacity-75" />
-                  <span className="absolute inline-flex h-24 w-24 rounded-full bg-brand-accent/20 animate-pulse" />
-                  
-                  <Avatar
-                    src={activeChat?.user?.profileImage}
-                    username={activeChat?.user?.name || "Blink"}
-                    size="lg"
-                    className="w-20 h-20 border-3 border-brand-primary rounded-full relative z-10"
-                  />
-                </div>
-
-                <div className="flex items-center gap-1 h-6">
-                  {[...Array(6)].map((_, i) => (
-                    <span
-                      key={i}
-                      className="w-1.5 bg-brand-primary rounded-full animate-bounce"
-                      style={{
-                        height: `${30 + Math.random() * 70}%`,
-                        animationDuration: `${0.6 + i * 0.1}s`
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="mb-6 p-4 bg-zinc-900 border border-zinc-800 rounded-2xl flex items-center gap-4 shadow-xl">
-            <button
-              onClick={() => {
-                setIsMuted(!isMuted);
-                toast.success(isMuted ? "Microphone active" : "Microphone muted");
-              }}
-              className={`p-3.5 rounded-xl border border-zinc-800 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer ${
-                isMuted ? "bg-brand-danger text-zinc-950" : "bg-zinc-950 text-white"
-              }`}
-              title={isMuted ? "Unmute Mic" : "Mute Mic"}
-            >
-              {isMuted ? (
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
-                </svg>
-              ) : (
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
-                </svg>
-              )}
-            </button>
-
-            {activeCall.type === "video" && (
-              <button
-                onClick={() => {
-                  setIsCameraOff(!isCameraOff);
-                  toast.success(isCameraOff ? "Camera active" : "Camera turned off");
-                }}
-                className={`p-3.5 rounded-xl border border-zinc-800 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer ${
-                  isCameraOff ? "bg-brand-danger text-zinc-950" : "bg-zinc-950 text-white"
-                }`}
-                title={isCameraOff ? "Camera On" : "Camera Off"}
-              >
-                {isCameraOff ? <VideoOff size={20} /> : <Video size={20} />}
-              </button>
-            )}
-
-            {activeCall.type === "video" && (
-              <button
-                onClick={() => {
-                  setIsScreenSharing(!isScreenSharing);
-                  toast.success(isScreenSharing ? "Screen sharing ended" : "Sharing screen stream");
-                }}
-                className={`p-3.5 rounded-xl border border-zinc-800 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer ${
-                  isScreenSharing ? "bg-brand-primary text-zinc-950" : "bg-zinc-950 text-white"
-                }`}
-                title={isScreenSharing ? "Stop Sharing" : "Share Screen"}
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
-              </button>
-            )}
-
-            <button
-              onClick={() => {
-                setActiveCall(null);
-                setCallTimer(0);
-                setIsScreenSharing(false);
-                setIsCameraOff(false);
-                setIsMuted(false);
-                toast.error("Call connection terminated");
-              }}
-              className="p-3.5 rounded-xl bg-brand-danger border border-transparent text-zinc-950 flex items-center justify-center hover:scale-110 active:scale-95 transition-all font-bold cursor-pointer"
-              title="Hang Up Call"
-            >
-              <svg className="w-5 h-5 rotate-[135deg]" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M21 16.5c0 .38-.21.71-.53.88l-4.87 2.44c-.38.19-.84.1-1.12-.22l-2.07-2.07c-2.82-1.46-5.11-3.75-6.57-6.57l2.07-2.07c.28-.28.37-.74.22-1.12L5.68 3.53C5.51 3.21 5.18 3 4.8 3H3.5C2.67 3 2 3.67 2 4.5 2 13.61 9.39 21 18.5 21c.83 0 1.5-.67 1.5-1.5v-3c0-.38-.21-.71-.53-.88l-4.87-2.44c-.38-.19-.84-.1-1.12.22l-2.07 2.07c-2.82-1.46-5.11-3.75-6.57-6.57l2.07-2.07c.28-.28.37-.74.22-1.12L5.68 3.53c-.15-.31-.48-.53-.86-.53H3.5" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Incoming Call Ringing Dialog */}
       {incomingCall && (
