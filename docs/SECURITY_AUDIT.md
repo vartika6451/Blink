@@ -36,7 +36,7 @@ Audit date: 2026-11-29. Method: manual source review of `server/` and the client
 | Ownership on scheduled item mutation | No | C-04 |
 | Group admin rules | N/A | No groups exist yet. |
 
-**C-10** `server/controllers/chatController.js` `sendMessage`: when `conversationId` is supplied, the code writes the message and broadcasts to that conversation without checking the caller is a participant. Same fix as C-01. Status: Open.
+**C-10** `server/controllers/chatController.js` `sendMessage`: when `conversationId` is supplied, the code writes the message and broadcasts to that conversation without checking the caller is a participant. Same fix as C-01. Status: Fixed in code (Stage 2), needs runtime verification.
 
 ### API hardening
 

@@ -1,6 +1,6 @@
 # Blink 2.0 Implementation Roadmap
 
-Status key: Done, In progress, Planned, Blocked. As of 2026-11-29 only Stage 1 is done.
+Status key: Done, In progress, Planned, Blocked. As of 2026-11-29 Stage 1 is done and Stages 2a, 2b and 2c are implemented in code (branch `fix/stage-2-security`) but not yet run against PostgreSQL.
 
 ## Constraints
 
@@ -17,9 +17,9 @@ Work that does not hit B-1 or B-2 (pure code changes with built-in Node modules 
 | Stage | Scope | Needs new packages | Needs DB/Redis to verify | Status |
 |---|---|---|---|---|
 | 1 Audit | Four audit docs | No | No | Done |
-| 2a Authorization | `requireMembership` on every REST handler and socket event (C-01 to C-05, C-10); scheduled item ownership | No | Yes, for runtime check | Planned |
-| 2b Auth hardening | Block bot logins (C-06), Google verification (C-07), env validation (C-08), JWT lifetime, remove token logging (M-08), explicit CORS, body limits, WS origin check and heartbeat (H-01, H-04, H-06) | No (Helmet and rate limits later) | Yes | Planned |
-| 2c Repo hygiene | Untrack `client/.next`, fix `.env.example`, remove root manifest and Vite leftovers, fix `lint` script (M-09 to M-11, M-16, L-02) | No | No | Planned |
+| 2a Authorization | `requireMembership` on every REST handler and socket event (C-01 to C-05, C-10); scheduled item ownership | No | Yes, for runtime check | Implemented, unverified at runtime |
+| 2b Auth hardening | Block bot logins (C-06), Google verification (C-07), env validation (C-08), JWT lifetime, remove token logging (M-08), explicit CORS, body limits, WS origin check and heartbeat (H-01, H-04, H-06) | No (Helmet and rate limits later) | Yes | Implemented, unverified at runtime |
+| 2c Repo hygiene | Untrack `client/.next`, fix `.env.example`, remove root manifest and Vite leftovers, fix `lint` script (M-09 to M-11, M-16, L-02) | No | No | Done |
 | 2d Migrations | Baseline migration, indexes, enums (M-01 to M-03) | No | Yes | Planned; needs owner to confirm how the live DB was created |
 | 3 Messaging core | `createMessage` service, idempotency keys, ack, pagination, edit/delete/reply/react, unread and read receipts, typing, reconnect sync | Zod | Yes | Planned |
 | 3b Media | Upload endpoint, validation, private storage, signed URLs | multer or similar, S3 SDK | Yes, plus storage account | Planned |

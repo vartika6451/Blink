@@ -1,0 +1,30 @@
+# Changelog
+
+## Unreleased
+
+### Security
+- Every conversation read or write (REST and WebSocket) now requires membership. Non-members get 404.
+- Scheduled messages and calls can only be listed, cancelled or created by authorized users; a scheduled message is visible only to its author until delivered.
+- Seeded bot accounts can no longer log in. Re-running `npm run seed` rotates their old known password.
+- Google sign-in fails closed without `GOOGLE_CLIENT_ID` and checks audience, issuer, expiry and `email_verified`.
+- Server refuses to start with a missing, short or placeholder `JWT_SECRET`.
+- CORS and WebSocket upgrades use an explicit origin allow-list (`CORS_ORIGINS`).
+- Added security headers, request body limit (100 KB), rate limits (login, register, Google, messages, scheduling), WebSocket payload limit, heartbeat, connection caps and per-socket event limit.
+- Request validation for registration, login, profile, messages, scheduling. Profile images accept https URLs or PNG/JPEG/WebP/GIF data URLs only.
+- Gemini key is sent in a header. Cloud mood classification is off unless `ALLOW_CLOUD_AI_CLASSIFICATION=true`. Bot replies are capped per user.
+- Removed token, email and message-text logging.
+
+### Fixed
+- Multiple tabs per user no longer break WebSocket delivery.
+- Scheduler claims items atomically; no duplicate delivery across ticks or instances.
+- Duplicate registration race returns 409 instead of 500.
+
+### Changed
+- Fake "connected" call UI removed; the app states that live calls are not available yet.
+- Scheduled-call start now posts a reminder instead of an invitation to a call that cannot be joined.
+- `client/.next`, Vite leftovers and the unused root `package.json` removed from git.
+- New env files: `server/.env.example` (rewritten), `client/.env.example`.
+- Added `/healthz`, `/readyz`, graceful shutdown.
+
+### Added
+- Server unit tests (`npm test` in `server/`, Node built-in runner).

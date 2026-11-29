@@ -1,15 +1,16 @@
 // controllers/userController.js
 import { prisma } from "../config/prisma.js";
+import { isUuid, requireString, optionalString, validateUsername, validateProfileImage } from "../utils/validate.js";
 
 export const getUserProfile = async (req, res) => {
   const { userId } = req.params;
   const targetId = userId || req.user?.id;
   console.log(`🔍 [USER] Fetching profile details for ID: ${targetId}`);
 
-  if (!targetId) {
-    return res.status(400).json({
+  if (!isUuid(targetId)) {
+    return res.status(404).json({
       success: false,
-      message: "User ID is required",
+      message: "User not found",
     });
   }
 
@@ -62,41 +63,43 @@ export const getUserProfile = async (req, res) => {
   }
 };
 
-export const updateUserProfile = async (req, res) => {
-  const { name, bio, username, profileImage } = req.body;
+export const updateUserProfile = async (req, res, next) => {
   const userId = req.user.id;
-  console.log(`📝 [USER] Profile update request received for user: ${userId}`);
 
   try {
-    // Validate username uniqueness if changed
-    if (username && username !== req.user.username) {
-      const usernameExists = await prisma.user.findUnique({
-        where: { username },
-      });
-      if (usernameExists) {
-        return res.status(400).json({
-          success: false,
-          message: "Username is already taken",
+    const body = req.body || {};
+    const data = {};
+
+    if (body.name !== undefined) data.name = requireString(body.name, "Name", { max: 80 });
+    if (body.bio !== undefined) data.bio = optionalString(body.bio, "Bio", { max: 280 }) ?? "";
+    if (body.profileImage !== undefined) data.profileImage = validateProfileImage(body.profileImage);
+    if (body.username !== undefined) {
+      const username = validateUsername(body.username);
+      if (username !== req.user.username) {
+        const taken = await prisma.user.findFirst({
+          where: { username: { equals: username, mode: "insensitive" }, id: { not: userId } },
+          select: { id: true },
         });
+        if (taken) {
+          return res.status(409).json({ success: false, message: "Username is already taken" });
+        }
+        data.username = username;
       }
     }
 
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        name: name || undefined,
-        bio: bio !== undefined ? bio : undefined,
-        username: username || undefined,
-        profileImage: profileImage !== undefined ? profileImage : undefined,
-      },
-      select: {
-        id: true,
-        name: true,
-        username: true,
-        bio: true,
-        profileImage: true,
-      },
-    });
+    let updatedUser;
+    try {
+      updatedUser = await prisma.user.update({
+        where: { id: userId },
+        data,
+        select: { id: true, name: true, username: true, bio: true, profileImage: true },
+      });
+    } catch (err) {
+      if (err.code === "P2002") {
+        return res.status(409).json({ success: false, message: "Username is already taken" });
+      }
+      throw err;
+    }
 
     return res.status(200).json({
       success: true,
@@ -111,18 +114,12 @@ export const updateUserProfile = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("❌ [UPDATE USER PROFILE ERROR]", error);
-    return res.status(500).json({
-      success: false,
-      message: "Error updating user profile",
-    });
+    return next(error);
   }
 };
 
 export const searchUsers = async (req, res) => {
-  const { q } = req.query;
-  const searchPattern = q || "";
-  console.log(`🔍 [USER] User search query: "${searchPattern}"`);
+  const searchPattern = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 50) : "";
 
   try {
     const users = await prisma.user.findMany({

@@ -1,48 +1,38 @@
 // middleware/authMiddleware.js
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
+
+const USER_SELECT = {
+  id: true,
+  name: true,
+  username: true,
+  email: true,
+  bio: true,
+  profileImage: true,
+};
+
+export const verifyToken = (token) => jwt.verify(token, env.jwtSecret, { algorithms: ["HS256"] });
 
 export const protect = async (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith("Bearer")
-  ) {
-    try {
-      token = req.headers.authorization.split(" ")[1];
-      console.log(`🔐 [MIDDLEWARE] Verifying authorization token: ${token.substring(0, 10)}...`);
-
-      // Decode JWT token
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-      // Load user details from database (excluding password)
-      const user = await prisma.user.findUnique({
-        where: { id: decoded.id },
-        select: {
-          id: true,
-          name: true,
-          username: true,
-          email: true,
-          bio: true,
-          profileImage: true,
-        },
-      });
-
-      if (!user) {
-        return res.status(401).json({ success: false, message: "Not authorized, user not found" });
-      }
-
-      req.user = user;
-      return next();
-    } catch (error) {
-      console.error("❌ [MIDDLEWARE] Auth failed:", error.message);
-      return res.status(401).json({ success: false, message: "Not authorized, token failed" });
-    }
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith("Bearer ")) {
+    return res.status(401).json({ success: false, message: "Not authorized, no token" });
   }
 
-  if (!token) {
-    console.warn("⚠️ [MIDDLEWARE] Blocked unauthorized request attempt");
-    return res.status(401).json({ success: false, message: "Not authorized, no token" });
+  try {
+    const decoded = verifyToken(header.slice(7));
+    const user = await prisma.user.findUnique({ where: { id: String(decoded.id) }, select: USER_SELECT });
+    if (!user) {
+      return res.status(401).json({ success: false, message: "Not authorized, user not found" });
+    }
+    req.user = user;
+    return next();
+  } catch (error) {
+    // JWT errors are client errors; anything else (database down) must not be reported as bad credentials.
+    if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError" || error.name === "NotBeforeError") {
+      return res.status(401).json({ success: false, message: "Not authorized, token failed" });
+    }
+    return next(error);
   }
 };

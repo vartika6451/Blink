@@ -79,7 +79,6 @@ const Profile = () => {
 
     try {
       setLoading(true);
-      await new Promise((resolve) => setTimeout(resolve, 800)); // Simulate api call
       await updateUserProfile({
         name: editName,
         username: editUsername,
