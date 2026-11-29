@@ -20,6 +20,7 @@ import {
 import { protect } from "../middleware/authMiddleware.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { requireMembership } from "../services/access.js";
+import { search } from "../controllers/searchController.js";
 
 const router = express.Router();
 
@@ -29,9 +30,12 @@ const scheduleLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, keyFn: byUser 
 
 router.use(protect);
 
+const searchLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, keyFn: (req) => req.user.id, message: "Too many searches. Slow down." });
+
 const member = requireMembership("params", "conversationId");
 
 router.get("/conversations", getConversations);
+router.get("/search", searchLimiter, search);
 router.get("/messages/:conversationId", member, getMessages);
 router.get("/conversation/:conversationId/emotion", member, getConversationEmotion);
 router.post("/message", messageLimiter, sendMessage);

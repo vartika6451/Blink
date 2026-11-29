@@ -26,6 +26,9 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (search)
+- Message search with natural-language filters ("invoice from sam last week"): keywords, sender, date ranges in the user's time zone, optional single-chat scope, pagination, and a visible "searching for" explanation. Results can only come from the caller's own conversations.
+
 ### Added (calls)
 - Real one-to-one audio and video calls over WebRTC with WebSocket signalling: ring, accept, decline, cancel, hang up, mute, camera, screen share, device selection, duration, missed-call notifications, call history API, ICE restart on failure. Short-lived TURN credentials (secret stays on the server).
 - One shared WebSocket for the whole dashboard (`SocketContext`), so calls and notifications work on every page. The chat page now subscribes to it.

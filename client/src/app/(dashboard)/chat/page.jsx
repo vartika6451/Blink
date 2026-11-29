@@ -17,6 +17,7 @@ import AmbientEffects from "../../../components/AmbientEffects";
 import AiAssistModal from "../../../components/AiAssistModal";
 import NewGroupModal from "../../../components/NewGroupModal";
 import GroupInfoModal from "../../../components/GroupInfoModal";
+import MessageSearchModal from "../../../components/MessageSearchModal";
 
 const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -62,6 +63,7 @@ const Chat = () => {
   const [peerReadAt, setPeerReadAt] = useState({});
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [msgSearchOpen, setMsgSearchOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -665,6 +667,14 @@ const Chat = () => {
           <div className="flex items-center justify-between">
             <h1 className="text-sm font-bold text-zinc-850 dark:text-zinc-200 tracking-tight">Messages</h1>
             <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMsgSearchOpen(true)}
+              aria-label="Search messages"
+              title="Search messages"
+              className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-500 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer"
+            >
+              <Search size={14} strokeWidth={2.5} />
+            </button>
             <button
               onClick={() => setIsSearchOpen(true)}
               className="w-8 h-8 rounded-full bg-[var(--color-brand-accent-pink-light)]/40 hover:bg-[var(--color-brand-accent-pink-light)]/60 text-[var(--color-brand-accent-pink)] flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer"
@@ -1384,6 +1394,15 @@ const Chat = () => {
         </div>
       </Modal>
 
+      <MessageSearchModal
+        isOpen={msgSearchOpen}
+        onClose={() => setMsgSearchOpen(false)}
+        activeChat={activeChat}
+        onOpenConversation={(id) => {
+          const found = conversations.find((c) => c.id === id);
+          if (found) setActiveChat(found);
+        }}
+      />
       <NewGroupModal
         isOpen={newGroupOpen}
         onClose={() => setNewGroupOpen(false)}
