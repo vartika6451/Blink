@@ -32,6 +32,23 @@ Non-members get **404**, not 403, for conversations and messages, so IDs cannot 
 
 Message object: `id, conversationId, senderId, text, createdAt, editedAt, deleted, clientId, sender, replyTo{id,senderId,senderName,text,deleted}, reactions[{emoji,userIds}]`.
 
+## Friends and blocks
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/friends` | Friends with `status` online/offline |
+| GET | `/friends/requests` | `{incoming, outgoing}` pending requests |
+| POST | `/friends/requests` | `{userId}`. 30/hour. If that user already asked you, their request is accepted instead (`status: "ACCEPTED"`) |
+| POST | `/friends/requests/:id/accept` / `/decline` | Receiver only. The sender is not told about declines |
+| DELETE | `/friends/requests/:id` | Sender cancels a pending request |
+| DELETE | `/friends/:userId` | Remove a friend |
+| GET / POST / DELETE | `/friends/blocked`, `/friends/blocks`, `/friends/blocks/:userId` | Blocking removes the friendship and pending requests |
+
+Blocked users cannot see each other in search, send requests, or message each other in a direct conversation (403). Blocked or unknown users both return 404. Bot accounts cannot receive friend requests. Friendship is not required to start a direct chat; only a block prevents it.
+
+`GET /users/search?q=` now returns `relationship` (`none`, `friend`, `request_sent`, `request_received`), `requestId` when relevant, and `isBot`. Users who blocked you, or whom you blocked, are omitted.
+
+Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
+
 ## Health
 `GET /healthz` (process up), `GET /readyz` (database reachable).
 

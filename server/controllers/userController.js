@@ -1,5 +1,7 @@
 // controllers/userController.js
 import { prisma } from "../config/prisma.js";
+import { getBlockedEitherWayIds, getRelationships } from "../services/friendService.js";
+import { BOT_USERNAMES } from "../utils/bots.js";
 import { isUuid, requireString, optionalString, validateUsername, validateProfileImage } from "../utils/validate.js";
 
 export const getUserProfile = async (req, res) => {
@@ -118,43 +120,36 @@ export const updateUserProfile = async (req, res, next) => {
   }
 };
 
-export const searchUsers = async (req, res) => {
-  const searchPattern = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 50) : "";
-
+export const searchUsers = async (req, res, next) => {
   try {
+    const searchPattern = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 50) : "";
+    const blockedIds = await getBlockedEitherWayIds(req.user.id);
+
     const users = await prisma.user.findMany({
       where: {
         AND: [
-          {
-            id: { not: req.user.id },
-          },
-          {
-            OR: [
-              { name: { contains: searchPattern, mode: "insensitive" } },
-              { username: { contains: searchPattern, mode: "insensitive" } },
-            ],
-          },
+          { id: { notIn: [req.user.id, ...blockedIds] } },
+          { OR: [
+            { name: { contains: searchPattern, mode: "insensitive" } },
+            { username: { contains: searchPattern, mode: "insensitive" } },
+          ] },
         ],
       },
-      select: {
-        id: true,
-        name: true,
-        username: true,
-        profileImage: true,
-      },
+      select: { id: true, name: true, username: true, profileImage: true },
       take: 10,
     });
 
+    const relationships = await getRelationships(req.user.id, users.map((u) => u.id));
     return res.status(200).json({
       success: true,
-      users,
+      users: users.map((u) => ({
+        ...u,
+        isBot: BOT_USERNAMES.includes(u.username),
+        ...relationships.get(u.id),
+      })),
     });
   } catch (error) {
-    console.error("❌ [SEARCH USERS ERROR]", error);
-    return res.status(500).json({
-      success: false,
-      message: "Error searching users",
-    });
+    return next(error);
   }
 };
 

@@ -6,6 +6,7 @@ import { verifyToken } from "../middleware/authMiddleware.js";
 import { isConversationMember } from "../services/access.js";
 import { createMessage, markConversationRead } from "../services/messageService.js";
 import { broadcastToConversation } from "../services/realtime.js";
+import { assertDirectMessagingAllowed } from "../services/friendService.js";
 import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { generateText, isGeminiConfigured } from "../utils/gemini.js";
@@ -130,7 +131,7 @@ export const initSocket = (server) => {
       } catch (err) {
         const clientId = data?.payload?.clientId;
         if (err.status && err.status < 500) {
-          sendJson(ws, { type: "ERROR", code: err.status === 404 ? "NOT_FOUND" : "INVALID_PAYLOAD", message: err.message, clientId });
+          sendJson(ws, { type: "ERROR", code: err.status === 404 ? "NOT_FOUND" : err.status === 403 ? "FORBIDDEN" : "INVALID_PAYLOAD", message: err.message, clientId });
         } else {
           console.error("[SOCKET MESSAGE ERROR]", err.message);
           sendJson(ws, { type: "ERROR", code: "INTERNAL", message: "Could not process the message", clientId });
@@ -173,6 +174,8 @@ async function handleSendMessage(ws, userId, payload) {
     sendForbidden(ws, clientId);
     return;
   }
+
+  await assertDirectMessagingAllowed(userId, conversationId);
 
   const { message, duplicate } = await createMessage({
     senderId: userId,

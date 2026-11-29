@@ -426,6 +426,12 @@ const Chat = () => {
           if (current && current.id === conversationId) updateEmotion(emotion, confidence);
           break;
         }
+        case "FRIEND_REQUEST":
+          toast(`${data.payload.user.name} sent you a friend request. Open Friends to respond.`, { icon: "👋" });
+          break;
+        case "FRIEND_REQUEST_ACCEPTED":
+          toast.success(`${data.payload.user.name} accepted your friend request`);
+          break;
         case "CALL_STARTED": {
           const callData = data.payload;
           toast(`Scheduled call reminder: "${callData.title}" from ${callData.hostName}`, { duration: 8000, icon: "📞" });
@@ -499,7 +505,7 @@ const Chat = () => {
     const delayDebounce = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await api.get(`/users/search?q=${userSearchQuery}`);
+        const res = await api.get(`/users/search?q=${encodeURIComponent(userSearchQuery)}`);
         if (res.data.success) {
           setSearchResults(res.data.users);
         }
