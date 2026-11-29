@@ -84,27 +84,9 @@ const Chat = () => {
   }, [activeChat, isScheduledDrawerOpen]);
 
   // Call handling functions
-  const handleStartInstantCall = (type) => {
-    setActiveCall({
-      id: Math.random().toString(36).substr(2, 9),
-      title: type === "video" ? "Video Sync" : "Voice Session",
-      type,
-      status: "CONNECTED",
-    });
-    setCallTimer(0);
-    toast.success(`Calling ${activeChat?.user?.name || "Blink User"}...`);
-
-    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
-      socketRef.current.send(
-        JSON.stringify({
-          type: "SEND_MESSAGE",
-          payload: {
-            conversationId: activeChat.id,
-            text: `📞 Started an instant ${type} call. Join now!`,
-          },
-        })
-      );
-    }
+  // Live audio/video calling (WebRTC) is not implemented yet. Never present a call as connected.
+  const handleStartInstantCall = () => {
+    toast("Live calls are not available yet. You can schedule a call reminder instead.", { icon: "ℹ️" });
   };
 
   // Timer useEffect for active call duration
@@ -267,12 +249,10 @@ const Chat = () => {
     if (!token) return;
 
     // Establish link
-    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    // target port 5001
-    const wsUrl = `${wsProtocol}//localhost:5001?token=${token}`;
-    
-    console.log("🔌 [SOCKET] Connecting client websocket to:", wsUrl);
-    const socket = new WebSocket(wsUrl);
+    const wsBase =
+      process.env.NEXT_PUBLIC_WS_URL ||
+      `${window.location.protocol === "https:" ? "wss:" : "ws:"}//localhost:5001`;
+    const socket = new WebSocket(`${wsBase}?token=${encodeURIComponent(token)}`);
     socketRef.current = socket;
 
     socket.onopen = () => {
@@ -282,8 +262,7 @@ const Chat = () => {
     socket.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        console.log("📥 [SOCKET] Received socket payload:", data);
-
+        
         if (data.type === "NEW_MESSAGE") {
           const newMsg = data.payload;
 
@@ -328,7 +307,7 @@ const Chat = () => {
           }
         } else if (data.type === "CALL_STARTED") {
           const callData = data.payload;
-          toast.success(`Incoming call: "${callData.title}" from ${callData.hostName}!`, {
+          toast(`Scheduled call reminder: "${callData.title}" from ${callData.hostName}`, {
             duration: 8000,
             icon: "📞"
           });
@@ -970,13 +949,15 @@ const Chat = () => {
         <div className="space-y-6">
           {/* Instant Call Row */}
           <div className="p-4 rounded-2xl bg-brand-primary-light/40 border-2 border-dashed border-[var(--color-brand-border)] flex flex-col items-center gap-3 text-center">
-            <h4 className="font-retro text-xs font-black text-[var(--color-brand-border)]">START INSTANT TRANSMISSION</h4>
+            <h4 className="font-retro text-xs font-black text-[var(--color-brand-border)]">LIVE CALLS (COMING SOON)</h4>
             <p className="text-[10px] text-gray-500 font-semibold max-w-[300px]">
-              Instantly connect with a secure audio or video stream to {activeChat?.user?.name}.
+              Live audio and video calls are not available yet. Schedule a call reminder with {activeChat?.user?.name} below.
             </p>
             <div className="flex gap-2.5">
               <Button
                 variant="primary"
+                disabled
+                title="Live calls are not available yet"
                 onClick={() => {
                   setIsCallModalOpen(false);
                   handleStartInstantCall("audio");
@@ -987,6 +968,8 @@ const Chat = () => {
               </Button>
               <Button
                 variant="accent"
+                disabled
+                title="Live calls are not available yet"
                 onClick={() => {
                   setIsCallModalOpen(false);
                   handleStartInstantCall("video");
@@ -1253,45 +1236,25 @@ const Chat = () => {
 
       {/* Incoming Call Ringing Dialog */}
       {incomingCall && (
-        <div className="fixed bottom-6 right-6 w-80 bg-white dark:bg-zinc-900 p-5 shadow-[0_10px_35px_rgba(0,0,0,0.06)] z-50 flex flex-col gap-4 border border-zinc-150 dark:border-zinc-800 rounded-3xl animate-bounce">
+        <div className="fixed bottom-6 right-6 w-80 bg-white dark:bg-zinc-900 p-5 shadow-[0_10px_35px_rgba(0,0,0,0.06)] z-50 flex flex-col gap-4 border border-zinc-150 dark:border-zinc-800 rounded-3xl">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-[var(--color-brand-accent-pink-light)]/20 text-[var(--color-brand-accent-pink)] flex items-center justify-center animate-pulse">
               <Phone size={16} />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-zinc-850 dark:text-zinc-200 tracking-wider">Incoming Call...</h4>
+              <h4 className="text-xs font-bold text-zinc-850 dark:text-zinc-200 tracking-wider">Scheduled call reminder</h4>
               <p className="text-[10px] text-gray-400 dark:text-zinc-500 font-semibold">
-                {incomingCall.hostName} is calling you ({incomingCall.callType})
+                "{incomingCall.title}" with {incomingCall.hostName} ({incomingCall.callType}) is due now. Live calling is not available yet.
               </p>
             </div>
           </div>
           <div className="flex gap-2">
             <Button
-              variant="primary"
-              className="flex-1 text-xs py-2"
-              onClick={() => {
-                setActiveCall({
-                  id: incomingCall.id,
-                  title: incomingCall.title,
-                  type: incomingCall.callType,
-                  status: "CONNECTED"
-                });
-                setCallTimer(0);
-                setIncomingCall(null);
-                toast.success("Call connected successfully!");
-              }}
-            >
-              Accept
-            </Button>
-            <Button
               variant="outline"
-              className="flex-grow-0 text-xs py-2 text-brand-primary"
-              onClick={() => {
-                setIncomingCall(null);
-                toast.error("Call declined");
-              }}
+              className="flex-1 text-xs py-2"
+              onClick={() => setIncomingCall(null)}
             >
-              Decline
+              Dismiss
             </Button>
           </div>
         </div>

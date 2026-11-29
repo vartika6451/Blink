@@ -1,8 +1,8 @@
 // routes/chat.js
 import express from "express";
-import { 
-  getConversations, 
-  getMessages, 
+import {
+  getConversations,
+  getMessages,
   sendMessage,
   scheduleMessage,
   getScheduledMessages,
@@ -10,25 +10,35 @@ import {
   scheduleCall,
   getScheduledCalls,
   deleteScheduledCall,
-  getConversationEmotion
+  getConversationEmotion,
 } from "../controllers/chatController.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { rateLimit } from "../middleware/rateLimit.js";
+import { requireMembership } from "../services/access.js";
 
 const router = express.Router();
 
-router.get("/conversations", protect, getConversations);
-router.get("/messages/:conversationId", protect, getMessages);
-router.get("/conversation/:conversationId/emotion", protect, getConversationEmotion);
-router.post("/message", protect, sendMessage);
+const byUser = (req) => req.user?.id || req.ip;
+const messageLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, keyFn: byUser, message: "You are sending messages too quickly." });
+const scheduleLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, keyFn: byUser });
 
-// Scheduled Messages Routes
-router.post("/scheduled-messages", protect, scheduleMessage);
-router.get("/scheduled-messages/:conversationId", protect, getScheduledMessages);
-router.delete("/scheduled-messages/:id", protect, deleteScheduledMessage);
+router.use(protect);
 
-// Scheduled Calls Routes
-router.post("/scheduled-calls", protect, scheduleCall);
-router.get("/scheduled-calls/:conversationId", protect, getScheduledCalls);
-router.delete("/scheduled-calls/:id", protect, deleteScheduledCall);
+const member = requireMembership("params", "conversationId");
+
+router.get("/conversations", getConversations);
+router.get("/messages/:conversationId", member, getMessages);
+router.get("/conversation/:conversationId/emotion", member, getConversationEmotion);
+router.post("/message", messageLimiter, sendMessage);
+
+// Scheduled messages (ownership is enforced inside the handlers)
+router.post("/scheduled-messages", scheduleLimiter, scheduleMessage);
+router.get("/scheduled-messages/:conversationId", member, getScheduledMessages);
+router.delete("/scheduled-messages/:id", deleteScheduledMessage);
+
+// Scheduled calls
+router.post("/scheduled-calls", scheduleLimiter, scheduleCall);
+router.get("/scheduled-calls/:conversationId", member, getScheduledCalls);
+router.delete("/scheduled-calls/:id", deleteScheduledCall);
 
 export default router;

@@ -1,68 +1,104 @@
 import express from "express";
 import http from "http";
 import cors from "cors";
-import dotenv from "dotenv";
+import { env } from "./config/env.js";
 import { connectDB } from "./config/db.js";
+import { prisma } from "./config/prisma.js";
 import { initSocket } from "./socket/socketHandler.js";
 import { initScheduler } from "./utils/scheduler.js";
+import { securityHeaders } from "./middleware/securityHeaders.js";
 import authRoutes from "./routes/auth.js";
 import userRoutes from "./routes/users.js";
 import chatRoutes from "./routes/chat.js";
 import cardRoutes from "./routes/cards.js";
 
-// Load environment variables
-dotenv.config();
-
 const app = express();
 const server = http.createServer(app);
 
-const PORT = process.env.PORT || 5000;
+app.disable("x-powered-by");
+// Needed so rate limiting sees the client IP behind a proxy. Set TRUST_PROXY=1 on Render/Railway/Fly.
+if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || 1);
 
-// Apply middlewares
-app.use(cors());
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ limit: "10mb", extended: true }));
+app.use(securityHeaders);
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      // Requests without an Origin header (curl, server-to-server) are not browser CORS requests.
+      if (!origin || env.allowedOrigins.includes(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    maxAge: 600,
+  })
+);
+// Profile updates may carry a small base64 avatar; this must be registered before the global parser.
+app.use("/api/users/profile", express.json({ limit: "2mb" }));
+// Small default body limit. Routes that need more (profile image) raise it explicitly.
+app.use(express.json({ limit: "100kb" }));
 
-// Logger middleware
-app.use((req, res, next) => {
-  console.log(`🌐 [HTTP] ${req.method} ${req.url}`);
-  next();
+// Health checks (no auth, no sensitive data)
+app.get("/healthz", (req, res) => res.status(200).json({ status: "ok" }));
+app.get("/readyz", async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({ status: "ready" });
+  } catch {
+    res.status(503).json({ status: "unavailable" });
+  }
 });
 
-// Connect to Database (mock)
-connectDB();
-
-// Initialize WebSocket transmission socket
-initSocket(server);
-
-// Initialize scheduler
-initScheduler();
-
-// Register API Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/cards", cardRoutes);
 
-// Root endpoint stub
 app.get("/", (req, res) => {
-  res.status(200).json({
-    message: "Welcome to the Blink API",
-    status: "online",
-    version: "1.0.0",
-  });
+  res.status(200).json({ message: "Welcome to the Blink API", status: "online" });
 });
 
-// Error handling middleware
+app.use((req, res) => {
+  res.status(404).json({ success: false, message: "Not found" });
+});
+
+// Error handler: never leaks stack traces to clients.
+// eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  console.error("❌ [SERVER ERROR]", err.stack);
-  res.status(500).json({
-    success: false,
-    message: "Internal server error occurred",
-  });
+  if (err.type === "entity.too.large") {
+    return res.status(413).json({ success: false, message: "Request body too large" });
+  }
+  if (err.type === "entity.parse.failed") {
+    return res.status(400).json({ success: false, message: "Malformed JSON" });
+  }
+  if (err.status && err.status < 500) {
+    return res.status(err.status).json({ success: false, message: err.message });
+  }
+  console.error("[SERVER ERROR]", env.isProduction ? err.message : err.stack);
+  return res.status(500).json({ success: false, message: "Internal server error" });
 });
 
-// Listen on configured port
-server.listen(PORT, () => {
-  console.log(`✅ Server running in ${process.env.NODE_ENV || "development"} mode on port ${PORT}`);
+const wss = initSocket(server);
+
+await connectDB();
+const stopScheduler = initScheduler();
+
+server.listen(env.port, () => {
+  console.log(`Server running in ${env.isProduction ? "production" : "development"} mode on port ${env.port}`);
 });
+
+// Graceful shutdown
+let shuttingDown = false;
+const shutdown = async (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received, shutting down`);
+  stopScheduler?.();
+  wss.clients.forEach((ws) => ws.close(1001, "Server shutting down"));
+  server.close(async () => {
+    await prisma.$disconnect();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10_000).unref();
+};
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

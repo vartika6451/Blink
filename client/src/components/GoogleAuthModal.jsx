@@ -7,7 +7,7 @@ import { toast } from "react-hot-toast";
 
 const GoogleAuthModal = ({ isOpen, onClose, onSelectAccount }) => {
   const [scriptLoaded, setScriptLoaded] = useState(false);
-  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "1041926615967-aeb81df6f8vghs5vj8ef12821df.apps.googleusercontent.com"; // Default demo client id, can be set in client env
+  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
   // Load Google GIS client script
   useEffect(() => {
@@ -31,7 +31,7 @@ const GoogleAuthModal = ({ isOpen, onClose, onSelectAccount }) => {
 
   // Initialize Google Sign-In when modal is open and script is loaded
   useEffect(() => {
-    if (!isOpen || !scriptLoaded) return;
+    if (!isOpen || !scriptLoaded || !clientId) return;
 
     const initGoogleSignIn = () => {
       try {
@@ -123,7 +123,12 @@ const GoogleAuthModal = ({ isOpen, onClose, onSelectAccount }) => {
         {/* Real Google Button Container */}
         <div className="flex flex-col items-center justify-center py-6 px-4 bg-zinc-50/50 rounded-2xl border border-zinc-100 my-4 min-h-[90px]">
           <div id="google-signin-btn-container" className="flex justify-center w-full" />
-          {!scriptLoaded && (
+          {!clientId && (
+            <p className="text-xs text-zinc-500 text-center">
+              Google sign-in is not configured for this deployment.
+            </p>
+          )}
+          {clientId && !scriptLoaded && (
             <p className="text-xs text-zinc-400 animate-pulse mt-2">Loading Google services...</p>
           )}
         </div>

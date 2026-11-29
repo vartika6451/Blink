@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 import dotenv from "dotenv";
@@ -9,7 +10,9 @@ const prisma = new PrismaClient();
 async function main() {
   console.log("🌱 Starting seed...");
 
-  const dummyPassword = await bcrypt.hash("password123", 10);
+  // Bot accounts must never be loggable. Use a random password nobody knows and that is never stored elsewhere.
+  // Re-running the seed rotates any previously seeded known password (see `update` below).
+  const dummyPassword = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 12);
 
   const aiUsers = [
     {
@@ -45,6 +48,7 @@ async function main() {
         name: user.name,
         bio: user.bio,
         profileImage: user.profileImage,
+        password: dummyPassword,
       },
       create: user,
     });

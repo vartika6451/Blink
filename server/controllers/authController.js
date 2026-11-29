@@ -1,245 +1,171 @@
 // controllers/authController.js
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
+import { isBotUser } from "../utils/bots.js";
+import {
+  requireString,
+  validateEmail,
+  validateUsername,
+  validatePassword,
+} from "../utils/validate.js";
 
-// Helper to generate JWT
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
-    expiresIn: "30d",
-  });
-};
+const BCRYPT_COST = 12;
+// Compared against when the email is unknown so response time does not reveal which emails exist.
+const DUMMY_HASH = bcrypt.hashSync("blink-dummy-password", BCRYPT_COST);
 
-export const registerUser = async (req, res) => {
-  const { name, username, email, password } = req.body;
+const generateToken = (id) =>
+  jwt.sign({ id }, env.jwtSecret, { expiresIn: env.jwtExpiresIn, algorithm: "HS256" });
 
-  if (!name || !username || !email || !password) {
-    return res.status(400).json({
-      success: false,
-      message: "Please fill in all registration fields",
-    });
-  }
+const publicUser = (user) => ({
+  id: user.id,
+  name: user.name,
+  username: user.username,
+  email: user.email,
+  bio: user.bio,
+  profileImage: user.profileImage,
+});
 
-  console.log(`👤 [AUTH] Register request for: ${email}`);
-
+export const registerUser = async (req, res, next) => {
   try {
-    // Check if user already exists by email or username
-    const userExists = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: email },
-          { username: username }
-        ]
-      }
-    });
+    const name = requireString(req.body?.name, "Name", { max: 80 });
+    const username = validateUsername(req.body?.username);
+    const email = validateEmail(req.body?.email);
+    const password = validatePassword(req.body?.password);
 
+    const userExists = await prisma.user.findFirst({
+      where: { OR: [{ email: { equals: email, mode: "insensitive" } }, { username: { equals: username, mode: "insensitive" } }] },
+      select: { id: true },
+    });
     if (userExists) {
-      return res.status(400).json({
-        success: false,
-        message: "User with this email or username already exists",
-      });
+      return res.status(409).json({ success: false, message: "User with this email or username already exists" });
     }
 
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(password, BCRYPT_COST);
 
-    // Create user in database
-    const user = await prisma.user.create({
-      data: {
-        name,
-        username,
-        email,
-        password: hashedPassword,
-      },
-    });
-
-    // Generate JWT
-    const token = generateToken(user.id);
+    let user;
+    try {
+      user = await prisma.user.create({ data: { name, username, email, password: hashedPassword } });
+    } catch (err) {
+      // Unique-constraint race between the check above and the insert.
+      if (err.code === "P2002") {
+        return res.status(409).json({ success: false, message: "User with this email or username already exists" });
+      }
+      throw err;
+    }
 
     return res.status(201).json({
       success: true,
       message: "Registration completed successfully",
-      user: {
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        email: user.email,
-        bio: user.bio,
-        profileImage: user.profileImage,
-      },
-      token,
+      user: publicUser(user),
+      token: generateToken(user.id),
     });
   } catch (error) {
-    console.error("❌ [AUTH REGISTER ERROR]", error);
-    return res.status(500).json({
-      success: false,
-      message: "Error registering user",
-    });
+    return next(error);
   }
 };
 
-export const loginUser = async (req, res) => {
-  const { email, password } = req.body;
-
-  if (!email || !password) {
-    return res.status(400).json({
-      success: false,
-      message: "Please provide email and password",
-    });
-  }
-
-  console.log(`👤 [AUTH] Login request for: ${email}`);
-
+export const loginUser = async (req, res, next) => {
   try {
-    // Find user by email
-    const user = await prisma.user.findUnique({
-      where: { email },
+    const email = validateEmail(req.body?.email);
+    const password = requireString(req.body?.password, "Password", { max: 128, trim: false });
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
     });
 
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid email or password",
-      });
-    }
+    // Always run one bcrypt comparison. Bot accounts can never log in with a password.
+    const hash = user && !isBotUser(user) ? user.password : DUMMY_HASH;
+    const isMatch = await bcrypt.compare(password, hash);
 
-    // Match password
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid email or password",
-      });
+    if (!user || isBotUser(user) || !isMatch) {
+      return res.status(401).json({ success: false, message: "Invalid email or password" });
     }
-
-    // Generate JWT
-    const token = generateToken(user.id);
 
     return res.status(200).json({
       success: true,
       message: "Login successful",
-      user: {
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        email: user.email,
-        bio: user.bio,
-        profileImage: user.profileImage,
-      },
-      token,
+      user: publicUser(user),
+      token: generateToken(user.id),
     });
   } catch (error) {
-    console.error("❌ [AUTH LOGIN ERROR]", error);
-    return res.status(500).json({
-      success: false,
-      message: "Error logging in",
-    });
+    return next(error);
   }
 };
 
+// Tokens are stateless until the Session model lands (Stage 2d), so the server cannot revoke them yet.
+// The client discards its token; this endpoint exists so the call site does not change later.
 export const logoutUser = async (req, res) => {
-  console.log("👤 [AUTH] Logout request initiated");
-  return res.status(200).json({
-    success: true,
-    message: "Logged out successfully",
-  });
+  return res.status(200).json({ success: true, message: "Logged out successfully" });
 };
 
 export const getCurrentUser = async (req, res) => {
-  console.log("👤 [AUTH] Querying current active session");
-  return res.status(200).json({
-    success: true,
-    user: req.user, // Set by authMiddleware protect
-  });
+  return res.status(200).json({ success: true, user: req.user });
 };
 
-export const googleAuthUser = async (req, res) => {
-  const { idToken } = req.body;
-
-  if (!idToken) {
-    return res.status(400).json({
-      success: false,
-      message: "Google ID Token is required",
-    });
-  }
-
+export const googleAuthUser = async (req, res, next) => {
   try {
-    // 1. Verify token with Google API
-    const googleRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${idToken}`);
+    if (!env.googleClientId) {
+      return res.status(503).json({ success: false, message: "Google sign-in is not configured on this server" });
+    }
+
+    const idToken = requireString(req.body?.idToken, "Google ID token", { max: 4096 });
+
+    // Google validates the signature and expiry of the token at this endpoint.
+    const googleRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+    );
     if (!googleRes.ok) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid Google ID Token",
-      });
+      return res.status(401).json({ success: false, message: "Invalid Google ID token" });
     }
 
     const payload = await googleRes.json();
-    const { email, name, picture, sub } = payload;
+    const issuerOk = payload.iss === "accounts.google.com" || payload.iss === "https://accounts.google.com";
+    const verified = payload.email_verified === true || payload.email_verified === "true";
+    const expired = Number(payload.exp) * 1000 < Date.now();
 
-    // Verify audience matches if Client ID is configured
-    if (process.env.GOOGLE_CLIENT_ID && payload.aud !== process.env.GOOGLE_CLIENT_ID) {
-      return res.status(400).json({
-        success: false,
-        message: "Google Client ID mismatch",
-      });
+    if (payload.aud !== env.googleClientId || !issuerOk || !verified || expired || !payload.email) {
+      return res.status(401).json({ success: false, message: "Google account could not be verified" });
     }
 
-    // 2. Check if user already exists
-    let user = await prisma.user.findUnique({
-      where: { email },
-    });
+    const email = String(payload.email).toLowerCase();
+    let user = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } } });
+
+    if (user && isBotUser(user)) {
+      return res.status(401).json({ success: false, message: "Google account could not be verified" });
+    }
 
     if (!user) {
-      // Create a unique username using part of the email or random characters
-      const baseUsername = email.split("@")[0].replace(/[^a-zA-Z0-9_]/g, "");
+      const baseUsername = (email.split("@")[0].replace(/[^a-zA-Z0-9_]/g, "").toLowerCase() || "user").slice(0, 24);
       let username = baseUsername;
       let suffix = 1;
-      
-      while (true) {
-        const existing = await prisma.user.findFirst({
-          where: { username },
-        });
-        if (!existing) break;
+      // eslint-disable-next-line no-await-in-loop
+      while (await prisma.user.findFirst({ where: { username }, select: { id: true } })) {
         username = `${baseUsername}${suffix}`;
-        suffix++;
+        suffix += 1;
       }
 
-      // Create new user (using sub as a mock password or random string since it's Google Auth)
-      const hashedPassword = await bcrypt.hash(sub || Math.random().toString(36), 10);
+      // Random unusable password: Google users sign in through Google.
+      const unusablePassword = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), BCRYPT_COST);
       user = await prisma.user.create({
         data: {
-          name: name || "Google User",
+          name: String(payload.name || "Google User").slice(0, 80),
           username,
           email,
-          password: hashedPassword,
+          password: unusablePassword,
         },
       });
-      console.log(`👤 [AUTH] Created new Google User: ${email}`);
-    } else {
-      console.log(`👤 [AUTH] Logged in existing Google User: ${email}`);
     }
-
-    // 3. Generate token
-    const token = generateToken(user.id);
 
     return res.status(200).json({
       success: true,
       message: "Authentication successful",
-      user: {
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        email: user.email,
-        bio: user.bio,
-        profileImage: user.profileImage,
-      },
-      token,
+      user: publicUser(user),
+      token: generateToken(user.id),
     });
   } catch (error) {
-    console.error("❌ [AUTH GOOGLE ERROR]", error);
-    return res.status(500).json({
-      success: false,
-      message: "Error authenticating with Google",
-    });
+    return next(error);
   }
 };
