@@ -23,6 +23,7 @@ const reset = () => {
     friendships: [],
     blocks: [],
     members: [],
+    groups: [],
   };
 };
 const id = () => `99999999-9999-4999-8999-${String(++n).padStart(12, "0")}`;
@@ -78,7 +79,12 @@ const fake = {
       return { count: before - db.requests.length };
     },
   },
-  conversationParticipant: { findMany: async ({ where }) => db.members.filter((m) => m.conversationId === where.conversationId) },
+  conversationParticipant: {
+    findMany: async ({ where }) =>
+      db.members
+        .filter((m) => m.conversationId === where.conversationId)
+        .map((m) => ({ ...m, conversation: { type: db.groups?.includes(m.conversationId) ? "GROUP" : "DIRECT" } })),
+  },
   $transaction: async (arg) => (typeof arg === "function" ? arg(fake) : Promise.all(arg)),
 };
 
@@ -183,5 +189,16 @@ test("direct conversations are closed between blocked users; groups are not", as
   await assert.rejects(() => svc.assertDirectMessagingAllowed(A, conv), { status: 403 });
   await assert.rejects(() => svc.assertDirectMessagingAllowed(B, conv), { status: 403 });
   db.members.push({ conversationId: conv, userId: C });
+  await svc.assertDirectMessagingAllowed(A, conv);
+});
+
+test("a two-person GROUP is not treated as a direct conversation", async () => {
+  const conv = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  db.members = [
+    { conversationId: conv, userId: A },
+    { conversationId: conv, userId: B },
+  ];
+  db.groups = [conv];
+  db.blocks.push({ id: id(), blockerId: B, blockedId: A });
   await svc.assertDirectMessagingAllowed(A, conv);
 });

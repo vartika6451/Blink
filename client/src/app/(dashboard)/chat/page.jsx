@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Clock, Calendar, X, VideoOff, Sparkles } from "lucide-react";
+import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Users, Clock, Calendar, X, VideoOff, Sparkles } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import api from "../../../utils/api";
 import Avatar from "../../../components/Avatar";
@@ -13,6 +13,8 @@ import { toast } from "react-hot-toast";
 import { useTheme } from "../../../context/ThemeContext";
 import AmbientEffects from "../../../components/AmbientEffects";
 import AiAssistModal from "../../../components/AiAssistModal";
+import NewGroupModal from "../../../components/NewGroupModal";
+import GroupInfoModal from "../../../components/GroupInfoModal";
 
 const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -59,6 +61,8 @@ const Chat = () => {
   const [peerReadAt, setPeerReadAt] = useState({});
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState(null);
   const userRef = useRef(user);
@@ -429,6 +433,16 @@ const Chat = () => {
           if (current && current.id === conversationId) updateEmotion(emotion, confidence);
           break;
         }
+        case "GROUP_UPDATED":
+          fetchConversations();
+          break;
+        case "GROUP_REMOVED":
+          setConversations((prev) => prev.filter((c) => c.id !== data.payload.conversationId));
+          if (activeChatRef.current?.id === data.payload.conversationId) {
+            setActiveChat(null);
+            toast("You are no longer in that group", { icon: "ℹ" });
+          }
+          break;
         case "NOTIFICATION":
           toast(data.payload.title, { icon: "🔔" });
           break;
@@ -719,12 +733,22 @@ const Chat = () => {
         <div className="p-4.5 border-b border-zinc-100 dark:border-zinc-800/80 bg-white dark:bg-zinc-900/40 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h1 className="text-sm font-bold text-zinc-850 dark:text-zinc-200 tracking-tight">Messages</h1>
+            <div className="flex items-center gap-2">
             <button
               onClick={() => setIsSearchOpen(true)}
               className="w-8 h-8 rounded-full bg-[var(--color-brand-accent-pink-light)]/40 hover:bg-[var(--color-brand-accent-pink-light)]/60 text-[var(--color-brand-accent-pink)] flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer"
             >
               <Plus size={15} strokeWidth={2.5} />
             </button>
+            <button
+              onClick={() => setNewGroupOpen(true)}
+              aria-label="New group"
+              title="New group"
+              className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-500 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer"
+            >
+              <Users size={14} strokeWidth={2.5} />
+            </button>
+            </div>
           </div>
           <div className="relative">
             <Search
@@ -867,6 +891,16 @@ const Chat = () => {
                   >
                     <Sparkles size={14} />
                   </button>
+                  {activeChat?.isGroup && (
+                    <button
+                      onClick={() => setGroupInfoOpen(true)}
+                      aria-label="Group info"
+                      title="Group info"
+                      className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/60 text-zinc-400 hover:text-[var(--color-brand-accent-pink)] hover:bg-zinc-50 dark:hover:bg-zinc-800/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center"
+                    >
+                      <Info size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -914,7 +948,7 @@ const Chat = () => {
                             isOutgoing ? "self-end flex-row-reverse" : ""
                           }`}
                         >
-                          {!isOutgoing && <Avatar src={activeChat.user.profileImage} username={activeChat.user.name} size="sm" className="border-2 border-[var(--color-brand-border)] rounded-full" />}
+                          {!isOutgoing && <Avatar src={activeChat.isGroup ? "" : activeChat.user.profileImage} username={activeChat.isGroup ? (msg.sender?.name || "?") : activeChat.user.name} size="sm" className="border-2 border-[var(--color-brand-border)] rounded-full" />}
                           <div className={`flex flex-col ${isOutgoing ? "items-end" : "items-start"}`}>
                             <div
                               className={`px-4 py-2 rounded-2xl text-xs font-bold border-2 border-[var(--color-brand-border)] shadow-[2px_2px_0px_0px_var(--color-brand-border)] ${
@@ -923,6 +957,9 @@ const Chat = () => {
                                   : "bg-brand-accent text-[var(--color-brand-border)] rounded-tl-sm"
                               } ${msg.sending ? "opacity-60" : ""} ${msg.failed ? "border-red-500" : ""}`}
                             >
+                              {activeChat.isGroup && !isOutgoing && (
+                                <span className="block text-[9px] font-black opacity-70 mb-0.5">{msg.sender?.name}</span>
+                              )}
                               {msg.replyTo && (
                                 <div className="mb-1 pl-2 border-l-2 border-[var(--color-brand-border)]/50 text-[10px] font-semibold opacity-70">
                                   <span className="block">{msg.replyTo.senderName || "Message"}</span>
@@ -990,7 +1027,7 @@ const Chat = () => {
                 )}
                 {peerTyping && (
                   <div role="status" aria-live="polite" className="text-[10px] font-bold text-gray-500 px-1">
-                    {activeChat.user.name} is typing...
+                    {activeChat.isGroup ? "Someone" : activeChat.user.name} is typing...
                   </div>
                 )}
                 <div ref={messagesEndRef} />
@@ -1409,6 +1446,28 @@ const Chat = () => {
         </div>
       </Modal>
 
+      <NewGroupModal
+        isOpen={newGroupOpen}
+        onClose={() => setNewGroupOpen(false)}
+        onCreated={async (conversationId) => {
+          const list = await fetchConversations();
+          const created = list.find((c) => c.id === conversationId);
+          if (created) setActiveChat(created);
+        }}
+      />
+      {activeChat?.isGroup && (
+        <GroupInfoModal
+          isOpen={groupInfoOpen}
+          onClose={() => setGroupInfoOpen(false)}
+          conversationId={activeChat.id}
+          currentUserId={user?.id}
+          onChanged={fetchConversations}
+          onLeft={() => {
+            setActiveChat(null);
+            fetchConversations();
+          }}
+        />
+      )}
       <AiAssistModal
         isOpen={aiOpen}
         onClose={() => setAiOpen(false)}

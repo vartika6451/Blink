@@ -170,7 +170,9 @@ async function handleSendMessage(ws, userId, payload) {
   const clientId = validateClientId(payload?.clientId);
 
   // The sender is taken from the authenticated connection, never from the payload.
-  if (!(await assertMember(ws, userId, conversationId))) {
+  // Sending always checks the database (no cache) so a removed member stops immediately.
+  if (!(await isConversationMember(userId, conversationId))) {
+    ws.memberCache?.delete(conversationId);
     sendForbidden(ws, clientId);
     return;
   }

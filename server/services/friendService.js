@@ -220,8 +220,11 @@ export const getBlockedEitherWayIds = async (me) => {
  * Larger conversations are unaffected.
  */
 export const assertDirectMessagingAllowed = async (senderId, conversationId) => {
-  const members = await prisma.conversationParticipant.findMany({ where: { conversationId }, select: { userId: true } });
-  if (members.length !== 2) return;
+  const members = await prisma.conversationParticipant.findMany({
+    where: { conversationId },
+    select: { userId: true, conversation: { select: { type: true } } },
+  });
+  if (members.length !== 2 || members[0].conversation.type === "GROUP") return;
   const other = members.find((m) => m.userId !== senderId);
   if (other && (await isBlockedEitherWay(senderId, other.userId))) {
     throw new HttpError(403, "You can't send messages in this conversation");

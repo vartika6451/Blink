@@ -7,6 +7,7 @@ export const NOTIFICATION_TYPES = Object.freeze([
   "FRIEND_REQUEST_ACCEPTED",
   "SCHEDULED_MESSAGE_SENT",
   "CALL_REMINDER",
+  "GROUP_ADDED",
 ]);
 
 export const isTypeEnabled = (prefs, type) => !prefs || prefs[type] !== false;

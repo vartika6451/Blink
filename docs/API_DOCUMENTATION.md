@@ -49,6 +49,22 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Groups
+| Method | Path | Who |
+|---|---|---|
+| POST | `/groups` | `{title, description?, memberIds}`. Needs 3 to 50 people including you; every member must be your friend. 20/hour |
+| GET | `/groups/:id` | Members. Returns `myRole` and members with roles |
+| PATCH | `/groups/:id` | Owner or admin: `{title?, description?}` |
+| POST | `/groups/:id/members` | Owner or admin: `{userIds}`. Must be friends of the person adding. New members can read earlier messages |
+| DELETE | `/groups/:id/members/:userId` | Owner removes anyone except themselves; admin removes members only |
+| PUT | `/groups/:id/members/:userId/role` | Owner: `{role: "ADMIN" \| "MEMBER"}` |
+| POST | `/groups/:id/transfer` | Owner: `{userId}`; the old owner becomes admin |
+| POST | `/groups/:id/leave` | Any member. If the owner leaves, the earliest admin (else earliest member) becomes owner. The last person out deletes the group |
+
+Direct-chat endpoints (`/chat/message`, history, reactions, read, AI) work unchanged in groups. Non-members and direct conversations get 404 on all `/groups` routes. `GET /chat/conversations` returns groups with `isGroup: true`, `memberCount`, and the group name in `user.name`. Block rules apply to direct chats only. Events: `GROUP_UPDATED`, `GROUP_REMOVED`, and a `GROUP_ADDED` notification.
+
+Not built: invitation links, announcements, group images, per-group permissions, hiding history from new members.
+
 ## Notifications
 | Method | Path | Notes |
 |---|---|---|

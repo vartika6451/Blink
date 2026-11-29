@@ -14,6 +14,7 @@ import cardRoutes from "./routes/cards.js";
 import friendRoutes from "./routes/friends.js";
 import notificationRoutes from "./routes/notifications.js";
 import aiRoutes from "./routes/ai.js";
+import groupRoutes from "./routes/groups.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -58,6 +59,7 @@ app.use("/api/cards", cardRoutes);
 app.use("/api/friends", friendRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/ai", aiRoutes);
+app.use("/api/groups", groupRoutes);
 
 app.get("/", (req, res) => {
   res.status(200).json({ message: "Welcome to the Blink API", status: "online" });
