@@ -205,6 +205,9 @@ model UserSettings {
   userId            String   @id
   // { "FRIEND_REQUEST": false, ... }. Missing keys mean enabled.
   notificationPrefs Json     @default("{}")
+  // Explicit opt-in to send text to Google Gemini for AI assistant features. Off by default.
+  aiConsent         Boolean  @default(false)
+  aiConsentAt       DateTime?
   updatedAt         DateTime @updatedAt
 
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)

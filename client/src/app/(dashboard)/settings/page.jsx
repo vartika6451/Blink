@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Palette, Bell, Shield, LogOut, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
@@ -9,6 +9,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import PageHeader from "../../../components/PageHeader";
 import Button from "../../../components/Button";
 import Card from "../../../components/Card";
+import api from "../../../utils/api";
 
 const Settings = () => {
   const { logout } = useAuth();
@@ -28,6 +29,21 @@ const Settings = () => {
   const [notifications, setNotifications] = useState(true);
   const [readReceipts, setReadReceipts] = useState(true);
   const [profileSearchable, setProfileSearchable] = useState(true);
+
+  // AI assistant privacy (real, stored on the server)
+  const [aiStatus, setAiStatus] = useState(null);
+  useEffect(() => {
+    api.get("/ai/status").then((res) => setAiStatus(res.data)).catch(() => setAiStatus({ aiConsent: false, configured: false }));
+  }, []);
+  const toggleAiConsent = async () => {
+    try {
+      const res = await api.put("/ai/settings", { aiConsent: !aiStatus.aiConsent });
+      setAiStatus(res.data);
+      toast.success(res.data.aiConsent ? "AI assistant turned on" : "AI assistant turned off");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not update AI settings");
+    }
+  };
 
   const handleSaveSettings = () => {
     toast.success("Settings saved successfully!", {
@@ -49,6 +65,32 @@ const Settings = () => {
       />
 
       <div className="space-y-6">
+        {/* AI Assistant Privacy */}
+        <Card variant="glass" className="p-6 space-y-3">
+          <h3 className="text-sm font-bold text-zinc-800 dark:text-zinc-200 tracking-tight flex items-center gap-2">
+            <Sparkles size={16} className="text-[var(--color-brand-accent-pink)]" />
+            <span>AI Assistant & Privacy</span>
+          </h3>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            When on, you can ask the assistant to summarize, rewrite or translate. Text you choose is sent to Google Gemini. Features that read a
+            conversation work only if everyone in it has turned this on. Off by default.
+          </p>
+          {aiStatus && !aiStatus.configured ? (
+            <p className="text-xs text-gray-400">The AI assistant is not configured on this server.</p>
+          ) : (
+            <label className="flex items-center justify-between text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+              <span>Enable the AI assistant</span>
+              <input
+                type="checkbox"
+                checked={Boolean(aiStatus?.aiConsent)}
+                disabled={!aiStatus}
+                onChange={toggleAiConsent}
+                className="w-4 h-4 accent-[var(--color-brand-accent-pink)]"
+              />
+            </label>
+          )}
+        </Card>
+
         {/* Appearance Settings */}
         <Card variant="glass" className="p-6 space-y-4">
           <h3 className="text-sm font-bold text-zinc-800 dark:text-zinc-200 tracking-tight flex items-center gap-2">
