@@ -8,6 +8,7 @@ import { createMessage, markConversationRead } from "../services/messageService.
 import { broadcastToConversation } from "../services/realtime.js";
 import { assertDirectMessagingAllowed } from "../services/friendService.js";
 import * as calls from "../services/callService.js";
+import { getActiveSession } from "../services/sessionService.js";
 import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { generateText, isGeminiConfigured } from "../utils/gemini.js";
@@ -49,11 +50,17 @@ export const initSocket = (server) => {
       if (!token) return rejectUpgrade(socket, 401, "Unauthorized");
 
       let userId;
+      let sessionId;
       try {
-        userId = String(verifyToken(token).id);
+        const decoded = verifyToken(token);
+        userId = String(decoded.id);
+        sessionId = decoded.sid;
       } catch {
         return rejectUpgrade(socket, 401, "Unauthorized");
       }
+
+      const session = await getActiveSession(sessionId);
+      if (!session || session.userId !== userId) return rejectUpgrade(socket, 401, "Unauthorized");
 
       // A deleted account must not keep a live connection.
       const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
@@ -63,6 +70,7 @@ export const initSocket = (server) => {
 
       wss.handleUpgrade(request, socket, head, (ws) => {
         ws.userId = userId;
+        ws.sessionId = session.id;
         wss.emit("connection", ws, request);
       });
     } catch (err) {

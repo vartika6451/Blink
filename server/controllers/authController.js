@@ -5,6 +5,9 @@ import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { isBotUser } from "../utils/bots.js";
+import { createSession, rotateSession, revokeByRefreshToken, revokeAllSessions, revokeSession, listSessions } from "../services/sessionService.js";
+import { REFRESH_COOKIE, parseCookies, buildCookie } from "../utils/sessionTokens.js";
+import { HttpError, isUuid } from "../utils/validate.js";
 import {
   requireString,
   validateEmail,
@@ -16,8 +19,27 @@ const BCRYPT_COST = 12;
 // Compared against when the email is unknown so response time does not reveal which emails exist.
 const DUMMY_HASH = bcrypt.hashSync("blink-dummy-password", BCRYPT_COST);
 
-const generateToken = (id) =>
-  jwt.sign({ id }, env.jwtSecret, { expiresIn: env.jwtExpiresIn, algorithm: "HS256" });
+const generateToken = (id, sessionId) =>
+  jwt.sign({ id, sid: sessionId }, env.jwtSecret, { expiresIn: env.jwtExpiresIn, algorithm: "HS256" });
+
+const cookieOptions = (maxAgeSeconds) => ({
+  maxAgeSeconds,
+  secure: env.cookieSecure,
+  sameSite: env.cookieSameSite,
+  path: "/api/auth", // the cookie is only ever sent to the auth routes
+  domain: env.cookieDomain || undefined,
+});
+const setRefreshCookie = (res, token) =>
+  res.append("Set-Cookie", buildCookie(REFRESH_COOKIE, token, cookieOptions(env.refreshTtlDays * 24 * 60 * 60)));
+const clearRefreshCookie = (res) => res.append("Set-Cookie", buildCookie(REFRESH_COOKIE, "", cookieOptions(0)));
+const requestMeta = (req) => ({ ip: req.ip, userAgent: req.headers["user-agent"] });
+
+/** Creates a session for the user, sets the refresh cookie, and returns the short-lived access token. */
+const startSession = async (req, res, user) => {
+  const { session, refreshToken } = await createSession(user.id, requestMeta(req));
+  setRefreshCookie(res, refreshToken);
+  return generateToken(user.id, session.id);
+};
 
 const publicUser = (user) => ({
   id: user.id,
@@ -60,7 +82,7 @@ export const registerUser = async (req, res, next) => {
       success: true,
       message: "Registration completed successfully",
       user: publicUser(user),
-      token: generateToken(user.id),
+      token: await startSession(req, res, user),
     });
   } catch (error) {
     return next(error);
@@ -88,17 +110,66 @@ export const loginUser = async (req, res, next) => {
       success: true,
       message: "Login successful",
       user: publicUser(user),
-      token: generateToken(user.id),
+      token: await startSession(req, res, user),
     });
   } catch (error) {
     return next(error);
   }
 };
 
-// Tokens are stateless until the Session model lands (Stage 2d), so the server cannot revoke them yet.
-// The client discards its token; this endpoint exists so the call site does not change later.
-export const logoutUser = async (req, res) => {
-  return res.status(200).json({ success: true, message: "Logged out successfully" });
+export const refreshSession = async (req, res, next) => {
+  try {
+    const token = parseCookies(req.headers.cookie)[REFRESH_COOKIE];
+    const { sessionId, userId, refreshToken } = await rotateSession(token, requestMeta(req));
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user || isBotUser(user)) throw new HttpError(401, "Session expired. Please sign in again.");
+    setRefreshCookie(res, refreshToken);
+    return res.status(200).json({ success: true, user: publicUser(user), token: generateToken(userId, sessionId) });
+  } catch (error) {
+    // Only a definitive 401 clears the cookie; a 409 race must keep it for the retry.
+    if (error.status === 401) clearRefreshCookie(res);
+    return next(error);
+  }
+};
+
+export const logoutUser = async (req, res, next) => {
+  try {
+    await revokeByRefreshToken(parseCookies(req.headers.cookie)[REFRESH_COOKIE]);
+    clearRefreshCookie(res);
+    return res.status(200).json({ success: true, message: "Logged out successfully" });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const logoutEverywhere = async (req, res, next) => {
+  try {
+    const count = await revokeAllSessions(req.user.id);
+    clearRefreshCookie(res);
+    return res.status(200).json({ success: true, revoked: count });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getSessions = async (req, res, next) => {
+  try {
+    return res.status(200).json({ success: true, sessions: await listSessions(req.user.id, req.sessionId) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const deleteSession = async (req, res, next) => {
+  try {
+    if (!isUuid(req.params.id)) throw new HttpError(404, "Session not found");
+    const count = await revokeSession(req.params.id, req.user.id); // scoped to the caller's own sessions
+    if (count === 0) throw new HttpError(404, "Session not found");
+    if (req.params.id === req.sessionId) clearRefreshCookie(res);
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    return next(error);
+  }
 };
 
 export const getCurrentUser = async (req, res) => {
@@ -163,7 +234,7 @@ export const googleAuthUser = async (req, res, next) => {
       success: true,
       message: "Authentication successful",
       user: publicUser(user),
-      token: generateToken(user.id),
+      token: await startSession(req, res, user),
     });
   } catch (error) {
     return next(error);

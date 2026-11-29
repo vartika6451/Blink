@@ -26,6 +26,13 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (sessions and token security)
+- Short-lived (15 min) access tokens plus single-use rotating refresh tokens in an `HttpOnly` cookie, hashed at rest, with replay detection that revokes the session.
+- Real logout (the server ends the session), "sign out of all devices", and a Devices & Sessions list with per-device sign-out. Revoking a session closes its WebSockets.
+- The access token is kept in memory only; nothing sensitive is in `localStorage` any more.
+- CORS now allows credentials for the explicit origin list. Cookie endpoints require a custom header and trusted Origin (CSRF defence).
+- **Breaking:** old tokens have no session and are rejected once. Everyone signs in again after deploy.
+
 ### Added (search)
 - Message search with natural-language filters ("invoice from sam last week"): keywords, sender, date ranges in the user's time zone, optional single-chat scope, pagination, and a visible "searching for" explanation. Results can only come from the caller's own conversations.
 

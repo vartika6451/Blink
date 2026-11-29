@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { getValidAccessToken, notifySessionExpired } from "../utils/api";
 
 const SocketContext = createContext(null);
 
@@ -18,15 +19,15 @@ export const SocketProvider = ({ children }) => {
   const [connectionState, setConnectionState] = useState("connecting");
 
   useEffect(() => {
-    if (!localStorage.getItem("blink_token")) return undefined;
     let closedByUs = false;
     let attempt = 0;
     let reconnectTimer = null;
     let hasConnectedBefore = false;
 
-    const connect = () => {
-      const token = localStorage.getItem("blink_token");
-      if (!token) return;
+    const connect = async () => {
+      // A token with a minute of life left is refreshed first, so reconnects never use an expired one.
+      const token = await getValidAccessToken();
+      if (!token || closedByUs) return;
       const wsBase =
         process.env.NEXT_PUBLIC_WS_URL ||
         `${window.location.protocol === "https:" ? "wss:" : "ws:"}//localhost:5001`;
@@ -58,9 +59,14 @@ export const SocketProvider = ({ children }) => {
         });
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (socketRef.current === socket) socketRef.current = null;
         if (closedByUs) return;
+        if (event.code === 4001) {
+          // The server ended this session (for example "log out everywhere").
+          notifySessionExpired();
+          return;
+        }
         setConnectionState("offline");
         const delay = Math.min(30000, 1000 * 2 ** attempt) + Math.random() * 500;
         attempt += 1;

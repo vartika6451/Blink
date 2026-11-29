@@ -43,3 +43,17 @@ export const sendMessageToUser = (userId, payload) => {
   return delivered;
 };
 
+
+/** Closes every socket that belongs to a session (used when a session is revoked). */
+export const closeSessionSockets = (sessionId) => {
+  for (const set of clients.values()) {
+    for (const ws of set) {
+      if (ws.sessionId === sessionId) ws.close(4001, "Session ended");
+    }
+  }
+};
+
+/** Closes every socket of a user (used by "log out everywhere"). */
+export const closeUserSockets = (userId) => {
+  for (const ws of clients.get(userId) || []) ws.close(4001, "Session ended");
+};
