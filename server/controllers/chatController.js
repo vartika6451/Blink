@@ -12,7 +12,8 @@ import {
   listChangesSince,
   getUnreadCounts,
 } from "../services/messageService.js";
-import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
+import { serializeMessage, validateClientId, validateAttachmentIds, resolveMessageText } from "../utils/messageFormat.js";
+import { listMedia } from "../services/attachmentService.js";
 import { assertDirectMessagingAllowed, isBlockedEitherWay } from "../services/friendService.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { isConversationMember, isUuid } from "../services/access.js";
@@ -60,7 +61,7 @@ export const getConversations = async (req, res, next) => {
     const formattedConversations = conversations.map((c) => {
       const base = {
         id: c.id,
-        lastMessage: c.messages[0] ? (c.messages[0].deletedAt ? "Message deleted" : c.messages[0].text) : "No messages yet",
+        lastMessage: c.messages[0] ? (c.messages[0].deletedAt ? "Message deleted" : c.messages[0].text || "📎 Attachment") : "No messages yet",
         updatedAt: c.updatedAt.toISOString(),
         unread: unreadByConversation.get(c.id) || 0,
       };
@@ -118,7 +119,8 @@ export const sendMessage = async (req, res, next) => {
   const senderId = req.user.id;
 
   try {
-    const text = validateMessageText(req.body?.text);
+    const attachmentIds = validateAttachmentIds(req.body?.attachmentIds);
+    const text = resolveMessageText(req.body?.text, attachmentIds);
     const clientId = validateClientId(req.body?.clientId);
     const { conversationId, recipientId, replyToId } = req.body || {};
     let activeConversationId;
@@ -169,6 +171,7 @@ export const sendMessage = async (req, res, next) => {
       text,
       clientId,
       replyToId: replyToId || null,
+      attachmentIds,
     });
     const serialized = serializeMessage(message);
 
@@ -176,7 +179,7 @@ export const sendMessage = async (req, res, next) => {
     if (!duplicate) {
       await broadcastToConversation(activeConversationId, { type: "NEW_MESSAGE", payload: serialized });
       broadcastEmotionUpdate(activeConversationId);
-      triggerAIReplyIfNeeded(activeConversationId, text, senderId);
+      if (text) triggerAIReplyIfNeeded(activeConversationId, text, senderId);
     }
 
     return res
@@ -394,6 +397,17 @@ export const getConversationEmotion = async (req, res, next) => {
     const result = await classifyEmotion(history);
 
     return res.status(200).json({ success: true, emotion: result.emotion, confidence: result.confidence });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Route is guarded by requireMembership().
+export const getConversationMedia = async (req, res, next) => {
+  try {
+    const kind = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"].includes(req.query.kind) ? req.query.kind : undefined;
+    const result = await listMedia(req.params.conversationId, { kind, cursor: req.query.cursor, limit: req.query.limit });
+    return res.status(200).json({ success: true, ...result });
   } catch (error) {
     return next(error);
   }

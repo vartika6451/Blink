@@ -44,6 +44,14 @@ if (allowedOrigins.includes("*")) {
   errors.push("CORS_ORIGINS must not contain '*'. List explicit origins.");
 }
 
+const storageDriver = (process.env.STORAGE_DRIVER || "local").toLowerCase();
+if (!["local", "s3"].includes(storageDriver)) errors.push("STORAGE_DRIVER must be local or s3.");
+if (storageDriver === "s3") {
+  for (const name of ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) {
+    if (!process.env[name]) errors.push(`${name} is required when STORAGE_DRIVER=s3.`);
+  }
+}
+
 if (errors.length > 0) {
   console.error("Invalid server configuration:\n - " + errors.join("\n - "));
   process.exit(1);
@@ -62,6 +70,21 @@ export const env = Object.freeze({
   cookieDomain: process.env.COOKIE_DOMAIN || "",
   // Development default allows the Next.js dev server only.
   allowedOrigins: allowedOrigins.length > 0 ? allowedOrigins : ["http://localhost:3000"],
+  storage: {
+    driver: storageDriver,
+    uploadDir: process.env.UPLOAD_DIR || "./uploads",
+    // Public base URL of this API, used to build signed file links for local storage.
+    publicApiUrl: (process.env.API_PUBLIC_URL || "").replace(/\/$/, ""),
+    s3: {
+      endpoint: process.env.S3_ENDPOINT || "",
+      region: process.env.S3_REGION || "auto",
+      bucket: process.env.S3_BUCKET || "",
+      accessKeyId: process.env.S3_ACCESS_KEY_ID || "",
+      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || "",
+      pathStyle: process.env.S3_FORCE_PATH_STYLE === "true",
+    },
+    clamav: { host: process.env.CLAMAV_HOST || "", port: Number(process.env.CLAMAV_PORT || 3310) },
+  },
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
   geminiApiKey: process.env.GEMINI_API_KEY || "",
 });

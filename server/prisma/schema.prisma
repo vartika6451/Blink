@@ -30,6 +30,7 @@ model User {
   blocksReceived    UserBlock[]              @relation("Blocked")
   notifications     Notification[]
   sessions          Session[]
+  attachments       Attachment[]
   callsMade         Call[]                   @relation("Caller")
   callsReceived     Call[]                   @relation("Callee")
   settings          UserSettings?
@@ -97,6 +98,7 @@ model Message {
   replyTo        Message?     @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
   replies        Message[]    @relation("MessageReplies")
   reactions      MessageReaction[]
+  attachments    Attachment[]
 
   @@unique([senderId, clientId])
   @@index([conversationId, createdAt, id])
@@ -292,4 +294,31 @@ model Session {
   @@index([userId, revokedAt])
   @@index([expiresAt])
   @@index([previousTokenHash])
+}
+
+enum AttachmentKind {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+}
+
+// Files live in private object storage; this row is the only way to reach them.
+// messageId stays null until the upload is attached to a sent message.
+model Attachment {
+  id           String         @id @default(uuid())
+  uploaderId   String
+  messageId    String?
+  storageKey   String         @unique
+  kind         AttachmentKind
+  mime         String
+  size         Int
+  originalName String
+  createdAt    DateTime       @default(now())
+
+  uploader     User           @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  message      Message?       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([uploaderId, messageId, createdAt])
 }

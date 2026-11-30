@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Users, Clock, Calendar, X, VideoOff, Sparkles } from "lucide-react";
+import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Users, Clock, Calendar, X, VideoOff, Sparkles, Paperclip, Mic, Square, LayoutGrid } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import api from "../../../utils/api";
 import Avatar from "../../../components/Avatar";
@@ -18,6 +18,9 @@ import AiAssistModal from "../../../components/AiAssistModal";
 import NewGroupModal from "../../../components/NewGroupModal";
 import GroupInfoModal from "../../../components/GroupInfoModal";
 import MessageSearchModal from "../../../components/MessageSearchModal";
+import AttachmentView from "../../../components/AttachmentView";
+import SharedMediaModal from "../../../components/SharedMediaModal";
+import { formatBytes } from "../../../utils/attachmentUrls";
 
 const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -63,6 +66,14 @@ const Chat = () => {
   const [peerReadAt, setPeerReadAt] = useState({});
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState([]); // { localId, name, size, status, progress, attachment }
+  const [dragging, setDragging] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef(null);
+  const recordTimerRef = useRef(null);
+  const fileInputRef = useRef(null);
   const [msgSearchOpen, setMsgSearchOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
@@ -354,7 +365,7 @@ const Chat = () => {
             }
             const updated = {
               ...prev[index],
-              lastMessage: newMsg.deleted ? "Message deleted" : newMsg.text,
+              lastMessage: newMsg.deleted ? "Message deleted" : newMsg.text || "📎 Attachment",
               updatedAt: newMsg.createdAt,
               unread: !isActive && !fromMe ? (prev[index].unread || 0) + 1 : prev[index].unread || 0,
             };
@@ -513,6 +524,7 @@ const Chat = () => {
       text: msg.text,
       clientId: msg.clientId,
       replyToId: msg.replyTo?.id,
+      ...(msg.attachments?.length ? { attachmentIds: msg.attachments.map((a) => a.id) } : {}),
     });
   };
 
@@ -562,11 +574,102 @@ const Chat = () => {
     }
   };
 
+  // ---- Attachments -------------------------------------------------------------------------
+  const MAX_FILES = 5;
+
+  const uploadFile = async (file, { voice = false } = {}) => {
+    const localId = newClientId();
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error(`${file.name || "That file"} is too large (limit 50 MB).`);
+      return;
+    }
+    setPendingFiles((prev) => [...prev, { localId, name: file.name || "recording", size: file.size, status: "uploading", progress: 0 }]);
+    try {
+      const res = await api.post("/attachments", file, {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-File-Name": encodeURIComponent(file.name || "voice-message"),
+          ...(voice ? { "X-Upload-Kind": "voice" } : {}),
+        },
+        onUploadProgress: (e) => {
+          const progress = e.total ? Math.round((e.loaded / e.total) * 100) : 0;
+          setPendingFiles((prev) => prev.map((f) => (f.localId === localId ? { ...f, progress } : f)));
+        },
+      });
+      setPendingFiles((prev) => prev.map((f) => (f.localId === localId ? { ...f, status: "ready", progress: 100, attachment: res.data.attachment } : f)));
+    } catch (err) {
+      setPendingFiles((prev) => prev.filter((f) => f.localId !== localId));
+      toast.error(err.response?.data?.message || `Could not upload ${file.name || "the file"}`);
+    }
+  };
+
+  const addFiles = (fileList) => {
+    if (!activeChat?.id) {
+      toast.error("Open a conversation first");
+      return;
+    }
+    const files = Array.from(fileList || []);
+    const room = MAX_FILES - pendingFiles.length;
+    if (files.length > room) toast.error(`You can attach up to ${MAX_FILES} files per message.`);
+    files.slice(0, Math.max(0, room)).forEach((f) => uploadFile(f));
+  };
+
+  const removePendingFile = (f) => {
+    setPendingFiles((prev) => prev.filter((x) => x.localId !== f.localId));
+    if (f.attachment) api.delete(`/attachments/${f.attachment.id}`).catch(() => {});
+  };
+
+  const startRecording = async () => {
+    if (!activeChat?.id) return toast.error("Open a conversation first");
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return toast.error("Voice messages are not supported in this browser");
+    if (pendingFiles.length >= MAX_FILES) return toast.error(`You can attach up to ${MAX_FILES} files per message.`);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(recordTimerRef.current);
+        setRecording(false);
+        if (recorder.cancelled || chunks.length === 0) return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        uploadFile(new File([blob], "voice-message", { type: blob.type }), { voice: true });
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecordSeconds(0);
+      setRecording(true);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds((sec) => {
+          if (sec + 1 >= 300) recorder.state === "recording" && recorder.stop(); // 5 minute cap
+          return sec + 1;
+        });
+      }, 1000);
+    } catch (err) {
+      toast.error(err.name === "NotAllowedError" ? "Microphone access is blocked. Allow it in your browser settings." : "Could not start recording");
+    }
+  };
+
+  const stopRecording = (cancel = false) => {
+    const recorder = recorderRef.current;
+    if (!recorder || recorder.state !== "recording") return;
+    recorder.cancelled = cancel;
+    recorder.stop();
+  };
+
+  const uploading = pendingFiles.some((f) => f.status === "uploading");
+  const readyAttachments = pendingFiles.filter((f) => f.status === "ready").map((f) => f.attachment);
+
   // Send message submit handler
   const handleSendMessage = async (e) => {
     e.preventDefault();
     const messageText = inputText.trim();
-    if (!messageText || !activeChat) return;
+    if ((!messageText && readyAttachments.length === 0) || !activeChat) return;
+    if (uploading) {
+      toast("Wait for the upload to finish", { icon: "ℹ" });
+      return;
+    }
 
     // Editing an existing message
     if (editingId) {
@@ -582,8 +685,10 @@ const Chat = () => {
 
     const clientId = newClientId();
     const replyTarget = replyingTo;
+    const attachments = readyAttachments;
     setInputText("");
     setReplyingTo(null);
+    setPendingFiles([]);
 
     if (activeChat.id) {
       const payload = {
@@ -591,6 +696,7 @@ const Chat = () => {
         text: messageText,
         clientId,
         ...(replyTarget ? { replyToId: replyTarget.id } : {}),
+        ...(attachments.length ? { attachmentIds: attachments.map((a) => a.id) } : {}),
       };
       setMessages((prev) =>
         mergeMessage(prev, {
@@ -605,6 +711,7 @@ const Chat = () => {
             ? { id: replyTarget.id, senderName: replyTarget.sender?.name, text: replyTarget.text.slice(0, 200) }
             : null,
           reactions: [],
+          attachments,
           sending: true,
         })
       );
@@ -614,7 +721,7 @@ const Chat = () => {
 
     // Starting a brand new conversation
     try {
-      const res = await api.post("/chat/message", { recipientId: activeChat.user.id, text: messageText, clientId });
+      const res = await api.post("/chat/message", { recipientId: activeChat.user.id, text: messageText, clientId, ...(attachments.length ? { attachmentIds: attachments.map((a) => a.id) } : {}) });
       if (res.data.success) {
         const { newMessage } = res.data;
         await fetchConversations();
@@ -832,6 +939,16 @@ const Chat = () => {
                   >
                     <Sparkles size={14} />
                   </button>
+                  {activeChat?.id && (
+                    <button
+                      onClick={() => setMediaOpen(true)}
+                      aria-label="Shared media"
+                      title="Shared media"
+                      className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/60 text-zinc-400 hover:text-[var(--color-brand-accent-pink)] hover:bg-zinc-50 dark:hover:bg-zinc-800/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center"
+                    >
+                      <LayoutGrid size={14} />
+                    </button>
+                  )}
                   {activeChat?.isGroup && (
                     <button
                       onClick={() => setGroupInfoOpen(true)}
@@ -846,7 +963,26 @@ const Chat = () => {
               </div>
 
             {/* Messages Feed Area Wrapper (viewport-locked overlay container) */}
-            <div className="flex-1 relative overflow-hidden flex flex-col bg-brand-surface/20">
+            <div
+              className="flex-1 relative overflow-hidden flex flex-col bg-brand-surface/20"
+              onDragOver={(e) => {
+                if (e.dataTransfer?.types?.includes("Files")) {
+                  e.preventDefault();
+                  setDragging(true);
+                }
+              }}
+              onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                addFiles(e.dataTransfer.files);
+              }}
+            >
+              {dragging && (
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40 text-white text-sm font-bold border-4 border-dashed border-white/70 pointer-events-none" aria-hidden>
+                  Drop files to attach
+                </div>
+              )}
               <AmbientEffects emotion={themeMode === "disabled" ? "none" : (themeMode === "manual" ? lockedTheme : activeEmotion)} />
               <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-transparent relative z-10 messages-feed-bg">
                 {connectionState === "offline" && (
@@ -907,7 +1043,20 @@ const Chat = () => {
                                   <span className="block truncate max-w-[220px]">{msg.replyTo.deleted ? "Message deleted" : msg.replyTo.text}</span>
                                 </div>
                               )}
-                              {msg.deleted ? <em className="opacity-60 font-medium">Message deleted</em> : msg.text}
+                              {msg.deleted ? (
+                                <em className="opacity-60 font-medium">Message deleted</em>
+                              ) : (
+                                <>
+                                  {msg.text}
+                                  {msg.attachments?.length > 0 && (
+                                    <span className={`flex flex-col gap-2 ${msg.text ? "mt-2" : ""}`}>
+                                      {msg.attachments.map((a) => (
+                                        <AttachmentView key={a.id} attachment={a} />
+                                      ))}
+                                    </span>
+                                  )}
+                                </>
+                              )}
                             </div>
 
                             {msg.reactions?.length > 0 && (
@@ -949,7 +1098,7 @@ const Chat = () => {
                                 <button type="button" onClick={() => { setAiTarget({ id: msg.id, text: msg.text.slice(0, 120) }); setAiOpen(true); }} className="hover:text-gray-700">AI</button>
                                 {isOutgoing && (
                                   <>
-                                    <button type="button" onClick={() => startEditing(msg)} className="hover:text-gray-700">Edit</button>
+                                    {msg.text && <button type="button" onClick={() => startEditing(msg)} className="hover:text-gray-700">Edit</button>}
                                     <button type="button" onClick={() => handleDeleteMessage(msg)} className="hover:text-red-600">Delete</button>
                                   </>
                                 )}
@@ -985,38 +1134,99 @@ const Chat = () => {
             )}
 
             {/* Chat Input footer */}
+            {pendingFiles.length > 0 && (
+              <div className="px-4 pt-3 flex flex-wrap gap-2 border-t border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900/40" aria-label="Attachments to send">
+                {pendingFiles.map((f) => (
+                  <span key={f.localId} className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">
+                    <span className="truncate max-w-[140px]">{f.attachment?.name || f.name}</span>
+                    <span className="opacity-60">{f.status === "uploading" ? `${f.progress}%` : formatBytes(f.size)}</span>
+                    <button type="button" onClick={() => removePendingFile(f)} aria-label={`Remove ${f.name}`} className="opacity-60 hover:opacity-100">
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <form onSubmit={handleSendMessage} className="p-4 border-t border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900/40 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!activeChat || !activeChat.id) {
-                    toast.error("Open a conversation to schedule a message!");
-                    return;
-                  }
-                  setScheduledMsgText(inputText);
-                  setIsScheduleMsgOpen(true);
-                }}
-                className="p-3 bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-zinc-500 hover:text-[var(--color-brand-accent-pink)] hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
-                title="Schedule Message"
-              >
-                <Clock size={14} />
-              </button>
               <input
-                type="text"
-                value={inputText}
-                onChange={handleInputChange}
-                maxLength={4000}
-                aria-label="Message"
-                placeholder="Type a message..."
-                className="flex-1 px-4 py-2.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800/60 text-xs text-zinc-800 dark:text-zinc-100 placeholder-gray-400 focus:outline-none focus:border-[var(--color-brand-accent-pink)] focus:ring-1 focus:ring-[var(--color-brand-accent-pink)]/20 transition-all duration-200"
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,audio/mpeg,audio/ogg,audio/wav,audio/mp4,audio/webm,application/pdf"
+                onChange={(e) => {
+                  addFiles(e.target.files);
+                  e.target.value = "";
+                }}
               />
-              <button
-                type="submit"
-                disabled={!inputText.trim()}
-                className="py-2.5 px-4 bg-gradient-to-r from-[var(--color-brand-accent-pink-light)] to-[var(--color-brand-accent-pink)] hover:opacity-95 text-white font-bold rounded-2xl hover:scale-105 active:scale-95 transition-all shadow-md shadow-pink-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Send size={14} strokeWidth={2.5} />
-              </button>
+              {recording ? (
+                <>
+                  <span role="status" className="flex-1 flex items-center gap-2 text-xs font-bold text-red-500">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" aria-hidden />
+                    Recording {String(Math.floor(recordSeconds / 60)).padStart(2, "0")}:{String(recordSeconds % 60).padStart(2, "0")}
+                  </span>
+                  <button type="button" onClick={() => stopRecording(true)} className="text-[11px] font-bold text-gray-500 underline">
+                    Cancel
+                  </button>
+                  <button type="button" onClick={() => stopRecording(false)} aria-label="Stop and attach recording" className="p-3 rounded-2xl bg-red-500 text-white cursor-pointer">
+                    <Square size={14} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Attach files"
+                    title="Attach files"
+                    className="p-3 bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-zinc-500 hover:text-[var(--color-brand-accent-pink)] transition-all flex items-center justify-center cursor-pointer"
+                  >
+                    <Paperclip size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startRecording}
+                    aria-label="Record a voice message"
+                    title="Record a voice message"
+                    className="p-3 bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-zinc-500 hover:text-[var(--color-brand-accent-pink)] transition-all flex items-center justify-center cursor-pointer"
+                  >
+                    <Mic size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!activeChat || !activeChat.id) {
+                        toast.error("Open a conversation to schedule a message!");
+                        return;
+                      }
+                      setScheduledMsgText(inputText);
+                      setIsScheduleMsgOpen(true);
+                    }}
+                    className="p-3 bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-zinc-500 hover:text-[var(--color-brand-accent-pink)] hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+                    title="Schedule Message"
+                    aria-label="Schedule message"
+                  >
+                    <Clock size={14} />
+                  </button>
+                  <input
+                    type="text"
+                    value={inputText}
+                    onChange={handleInputChange}
+                    maxLength={4000}
+                    aria-label="Message"
+                    placeholder="Type a message..."
+                    className="flex-1 px-4 py-2.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800/60 text-xs text-zinc-800 dark:text-zinc-100 placeholder-gray-400 focus:outline-none focus:border-[var(--color-brand-accent-pink)] focus:ring-1 focus:ring-[var(--color-brand-accent-pink)]/20 transition-all duration-200"
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Send message"
+                    disabled={(!inputText.trim() && readyAttachments.length === 0) || uploading}
+                    className="py-2.5 px-4 bg-gradient-to-r from-[var(--color-brand-accent-pink-light)] to-[var(--color-brand-accent-pink)] hover:opacity-95 text-white font-bold rounded-2xl hover:scale-105 active:scale-95 transition-all shadow-md shadow-pink-500/10 flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Send size={14} strokeWidth={2.5} />
+                  </button>
+                </>
+              )}
             </form>
           </div>
 
@@ -1394,6 +1604,7 @@ const Chat = () => {
         </div>
       </Modal>
 
+      {activeChat?.id && <SharedMediaModal isOpen={mediaOpen} onClose={() => setMediaOpen(false)} conversationId={activeChat.id} />}
       <MessageSearchModal
         isOpen={msgSearchOpen}
         onClose={() => setMsgSearchOpen(false)}

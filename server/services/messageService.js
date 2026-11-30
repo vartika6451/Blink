@@ -3,6 +3,7 @@
 // Used by REST handlers and the WebSocket handler so both paths enforce the same rules.
 import { prisma } from "../config/prisma.js";
 import { isConversationMember, isUuid } from "./access.js";
+import { attachToMessage, deleteForMessage } from "./attachmentService.js";
 import { HttpError, ValidationError } from "../utils/validate.js";
 import { clampLimit, decodeCursor, encodeCursor, groupReactions, validateEmoji } from "../utils/messageFormat.js";
 
@@ -12,6 +13,7 @@ export const MESSAGE_INCLUDE = {
   sender: { select: SENDER_SELECT },
   replyTo: { include: { sender: { select: { name: true } } } },
   reactions: { select: { emoji: true, userId: true }, orderBy: { createdAt: "asc" } },
+  attachments: { select: { id: true, kind: true, mime: true, size: true, originalName: true }, orderBy: { createdAt: "asc" } },
 };
 
 const notFound = () => new HttpError(404, "Message not found");
@@ -20,7 +22,7 @@ const notFound = () => new HttpError(404, "Message not found");
  * Creates a message, idempotently when a clientId is supplied.
  * @returns {{message: object, duplicate: boolean}}
  */
-export const createMessage = async ({ senderId, conversationId, text, clientId = null, replyToId = null }) => {
+export const createMessage = async ({ senderId, conversationId, text, clientId = null, replyToId = null, attachmentIds = [] }) => {
   const findByClientId = () =>
     prisma.message.findUnique({ where: { senderId_clientId: { senderId, clientId } }, include: MESSAGE_INCLUDE });
 
@@ -40,6 +42,17 @@ export const createMessage = async ({ senderId, conversationId, text, clientId =
 
   try {
     const now = new Date();
+    if (attachmentIds.length > 0) {
+      // Message, attachment claim and bookkeeping commit together or not at all.
+      const message = await prisma.$transaction(async (tx) => {
+        const created = await tx.message.create({ data: { text, senderId, conversationId, clientId, replyToId } });
+        await attachToMessage(tx, senderId, created.id, attachmentIds);
+        await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: now } });
+        await tx.conversationParticipant.updateMany({ where: { conversationId, userId: senderId }, data: { lastReadAt: now } });
+        return tx.message.findUnique({ where: { id: created.id }, include: MESSAGE_INCLUDE });
+      });
+      return { message, duplicate: false };
+    }
     const [message] = await prisma.$transaction([
       prisma.message.create({
         data: { text, senderId, conversationId, clientId, replyToId },
@@ -84,11 +97,13 @@ export const editMessage = async (userId, messageId, text) => {
 /** Soft delete: the row stays (replies and ordering keep working) but the text is erased. */
 export const deleteMessage = async (userId, messageId) => {
   await loadOwnedMessage(userId, messageId);
-  return prisma.message.update({
+  const updated = await prisma.message.update({
     where: { id: messageId },
     data: { text: "", deletedAt: new Date(), fileUrl: null },
     include: MESSAGE_INCLUDE,
   });
+  await deleteForMessage(messageId); // remove the stored files too
+  return { ...updated, attachments: [] };
 };
 
 /** Adds the reaction, or removes it if this user already reacted with the same emoji. */

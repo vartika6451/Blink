@@ -9,7 +9,7 @@ import { broadcastToConversation } from "../services/realtime.js";
 import { assertDirectMessagingAllowed } from "../services/friendService.js";
 import * as calls from "../services/callService.js";
 import { getActiveSession } from "../services/sessionService.js";
-import { serializeMessage, validateClientId } from "../utils/messageFormat.js";
+import { serializeMessage, validateClientId, validateAttachmentIds, resolveMessageText } from "../utils/messageFormat.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { generateText, isGeminiConfigured } from "../utils/gemini.js";
 import { validateMessageText } from "../utils/validate.js";
@@ -204,7 +204,8 @@ const sendForbidden = (ws, clientId) =>
 
 async function handleSendMessage(ws, userId, payload) {
   const conversationId = payload?.conversationId;
-  const text = validateMessageText(payload?.text);
+  const attachmentIds = validateAttachmentIds(payload?.attachmentIds);
+  const text = resolveMessageText(payload?.text, attachmentIds);
   const clientId = validateClientId(payload?.clientId);
 
   // The sender is taken from the authenticated connection, never from the payload.
@@ -223,6 +224,7 @@ async function handleSendMessage(ws, userId, payload) {
     text,
     clientId,
     replyToId: payload?.replyToId || null,
+    attachmentIds,
   });
   const serialized = serializeMessage(message);
 
@@ -232,7 +234,7 @@ async function handleSendMessage(ws, userId, payload) {
 
   await broadcastToConversation(conversationId, { type: "NEW_MESSAGE", payload: serialized });
   broadcastEmotionUpdate(conversationId);
-  triggerAIReplyIfNeeded(conversationId, text, userId);
+  if (text) triggerAIReplyIfNeeded(conversationId, text, userId);
 }
 
 async function handleTyping(ws, userId, payload) {

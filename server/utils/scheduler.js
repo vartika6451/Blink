@@ -3,6 +3,7 @@ import { sendMessageToUser } from "../socket/socketHandler.js";
 import { getConversationMemberIds } from "../services/access.js";
 import { serializeMessage } from "./messageFormat.js";
 import { notify } from "../services/notificationService.js";
+import { cleanupOrphans } from "../services/attachmentService.js";
 
 // Interim DB-polling scheduler. Each item is claimed inside a transaction with a conditional
 // UPDATE, so two instances (or two overlapping ticks) can never deliver the same item twice.
@@ -114,6 +115,7 @@ const startScheduledCalls = async (now) => {
 /** @returns {() => void} stop function */
 export const initScheduler = () => {
   let running = false;
+  let ticks = 0;
 
   const tick = async () => {
     if (running) return; // never overlap ticks
@@ -122,6 +124,8 @@ export const initScheduler = () => {
       const now = new Date();
       await deliverScheduledMessages(now);
       await startScheduledCalls(now);
+      ticks += 1;
+      if (ticks % 360 === 1) await cleanupOrphans(now); // roughly hourly: remove uploads that were never sent
     } catch (err) {
       console.error("[SCHEDULER] tick error:", err.message);
     } finally {

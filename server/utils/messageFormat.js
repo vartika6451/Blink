@@ -1,9 +1,27 @@
 // utils/messageFormat.js
 // Pure helpers for message payloads and pagination. No database access, fully unit-tested.
-import { ValidationError } from "./validate.js";
+import { ValidationError, isUuid, validateMessageText, MAX_MESSAGE_LENGTH } from "./validate.js";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "./fileTypes.js";
 
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
+
+/** Ids of uploaded files to attach to a message: up to 5 distinct UUIDs. */
+export const validateAttachmentIds = (value) => {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_ATTACHMENTS_PER_MESSAGE || !value.every(isUuid)) {
+    throw new ValidationError(`attachmentIds must be a list of at most ${MAX_ATTACHMENTS_PER_MESSAGE} ids`);
+  }
+  return [...new Set(value)];
+};
+
+/** A message needs text unless it carries attachments, in which case the text may be empty. */
+export const resolveMessageText = (raw, attachmentIds) => {
+  if (attachmentIds.length === 0) return validateMessageText(raw);
+  if (raw === undefined || raw === null || raw === "") return "";
+  if (typeof raw !== "string" || raw.length > MAX_MESSAGE_LENGTH) throw new ValidationError("Message text is invalid");
+  return raw.trim();
+};
 
 /** Client-generated idempotency key: 8 to 64 URL-safe characters. */
 export const validateClientId = (value) => {
@@ -76,5 +94,6 @@ export const serializeMessage = (m) => {
         }
       : null,
     reactions: groupReactions(m.reactions),
+    attachments: deleted ? [] : (m.attachments || []).map((a) => ({ id: a.id, kind: a.kind, mime: a.mime, size: a.size, name: a.originalName })),
   };
 };

@@ -16,6 +16,7 @@ import {
   reactToMessage,
   markRead,
   syncChanges,
+  getConversationMedia,
 } from "../controllers/chatController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { rateLimit } from "../middleware/rateLimit.js";
@@ -38,6 +39,7 @@ router.get("/conversations", getConversations);
 router.get("/search", searchLimiter, search);
 router.get("/messages/:conversationId", member, getMessages);
 router.get("/conversation/:conversationId/emotion", member, getConversationEmotion);
+router.get("/conversation/:conversationId/media", member, getConversationMedia);
 router.post("/message", messageLimiter, sendMessage);
 router.patch("/message/:messageId", messageLimiter, updateMessage);
 router.delete("/message/:messageId", messageLimiter, removeMessage);

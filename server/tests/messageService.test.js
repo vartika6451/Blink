@@ -96,6 +96,7 @@ const fakePrisma = {
 let svc;
 before(async () => {
   mock.module("../config/prisma.js", { namedExports: { prisma: fakePrisma } });
+  mock.module("../services/attachmentService.js", { namedExports: { attachToMessage: async () => {}, deleteForMessage: async () => {} } });
   svc = await import("../services/messageService.js");
 });
 beforeEach(reset);
