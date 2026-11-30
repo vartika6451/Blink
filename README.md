@@ -1,122 +1,62 @@
-# Blink - Retro AI-Powered Chat Application ⚡
+# Blink
 
-Blink is a modern, retro-themed real-time chat application featuring real-time messaging, calendar scheduling, audio/video call stubs, and an **AI Emotion Adaptive Theme Engine** that transforms the interface's style based on conversation sentiment.
+A retro-styled, real-time messaging app with an AI mood-theme engine. Next.js client, Node/Express API with WebSockets, PostgreSQL.
 
-> [!NOTE]
-> For a deep dive into the system design, API schemas, WebSocket protocols, and implementation specifications, see the detailed [Project Architecture & Technical Documentation](file:///Users/vartikasharma/.gemini/antigravity-ide/brain/40b5e0a8-afa3-438f-88d0-ac0d9bcd85e3/project_architecture.md).
+> **Status.** Features are implemented and covered by unit tests, and CI applies every migration to a real PostgreSQL and runs an API integration suite. Several features still need a manual check in real browsers (calls, uploads, voice recording). See [What is verified](#what-is-verified).
 
----
+## Features
+- **Messaging:** one-to-one and group chats, instant delivery, edit, delete, reply, emoji reactions, read receipts, typing, unread counts, drafts, search with natural-language filters, pin, star, forward, copy, polls, voice messages, image/video/audio/PDF attachments, shared media gallery, disappearing messages, scheduled messages.
+- **Reliable delivery:** idempotent sends, server acknowledgements, retry for failed messages, automatic reconnect with recovery of missed messages.
+- **Social:** friend requests, blocking, groups with owner/admin/member roles, 24-hour stories, privacy settings (read receipts, online status, searchability).
+- **Calls:** one-to-one audio and video over WebRTC with screen sharing and device selection. Needs a TURN server for restrictive networks ([docs/CALLING.md](docs/CALLING.md)).
+- **AI:** 12 conversation moods that restyle the UI (local classifier, optional Gemini), and an opt-in assistant (summaries, replies, rewrite, translate). Nothing is sent to an AI provider without explicit consent.
+- **Security:** rotating refresh tokens in httpOnly cookies, revocable sessions, per-request authorization on every conversation, rate limits, validated input, private file storage with short-lived signed links.
+- **Notifications:** in-app notifications with per-type preferences. Browser push is not implemented.
 
-## 🚀 Key Features
+Not built yet: group invite links, link previews, email-based flows (password reset, verification), account deletion, browser push, TypeScript migration, Redis-based multi-instance scaling. See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md).
 
-### 1. Real-Time Chat & WebSockets
-* **Instant Broadcasts:** Fast message transmission and presence indicators powered by raw WebSockets.
-* **Typing Indicator & Receipts:** Experience immediate feedback inside the chat room.
+## Quick start (local)
+Requires Node 20+ and PostgreSQL 14+.
 
-### 2. Scheduled Messages & Calls
-* **Scheduler Daemon:** Server-side scheduler running on background intervals to deliver delayed notifications and scheduled messages.
-* **Scheduled Calls:** Set calendar events to alert participants of upcoming audio/video syncs.
+```bash
+git clone https://github.com/vartika6451/Blink.git && cd Blink
 
-### 3. AI Emotion Adaptive Themes (New!)
-* **Real-time Sentiment Analysis:** Analyzes the last 15 messages dynamically using a weighted local classifier (decaying older messages) with an automatic fallback to the Gemini API (`gemini-2.5-flash`) when a key is provided.
-* **Smooth Crossfades:** Modifies structural CSS variables mapped to Tailwind v4 theme variables to animate color shifts smoothly over 650ms.
-* **Subtle Ambient Particles:** Viewport-locked Framer Motion canvas overlays corresponding to 12 different conversation moods:
-  * ❤️ **Romantic:** Floating blurred hearts and pink hues.
-  * 😂 **Funny:** Playful bouncing emojis and cream-yellow styling.
-  * 😡 **Angry:** Rising hot embers and deep charcoal-red styling.
-  * 😢 **Sad:** Falling blue raindrops and slate-grey styling.
-  * 🤩 **Excited:** Twinkling neon starbursts and violet-purple styling.
-  * 🌿 **Calm:** Gentle drifting sage leaves and mint-green styling.
-  * 🏆 **Motivational:** Rising gold speed streaks and gold-orange styling.
-  * 🎉 **Celebration:** Fluttering multi-colored confetti.
-  * 💀 **Horror:** Drifting blood-crimson fog and deep black styling.
-  * 🪄 **Fantasy:** Twinkling purple cosmic stardust.
-  * 😊 **Friendly:** Standard pink-peach styling.
-  * 💼 **Professional:** Muted corporate steel-grey styling.
-* **Granular Controls:** Configure theme modes under **Settings → AI Sentiment Themes** to choose between *Auto* (AI-detected), *Manual* (locked theme), or *Disabled*.
+# API
+cd server
+npm ci
+cp .env.example .env          # set DATABASE_URL and JWT_SECRET (openssl rand -hex 32)
+npx prisma generate
+npx prisma migrate deploy     # fresh database. Existing database: see docs/DEPLOYMENT.md
+npm run seed                  # optional: creates the Jarvis / Copilot / Echo assistant accounts
+npm run dev                   # http://localhost:5001
 
----
-
-## 🛠️ Tech Stack
-
-* **Frontend:** Next.js (App Router), Framer Motion, Tailwind CSS v4, Lucide React, Axios.
-* **Backend:** Node.js, Express, Prisma ORM, PostgreSQL, WebSockets.
-
----
-
-## 📦 Project Structure
-
-```
-Blink/
-├── client/                 # Next.js Frontend Application
-│   ├── src/
-│   │   ├── app/            # App Router Pages (Chat, Friends, Settings, Auth)
-│   │   ├── components/     # Reusable UI (Avatar, Button, AmbientEffects)
-│   │   └── context/        # React Contexts (AuthContext, ThemeContext)
-│   └── package.json
-└── server/                 # Express Backend Server
-    ├── config/             # DB Connection Config
-    ├── controllers/        # Route Handlers
-    ├── prisma/             # Database Schema
-    ├── routes/             # REST Endpoints
-    ├── socket/             # WebSocket Handler
-    ├── utils/              # Helper utilities (Emotion Classifier, Scheduler)
-    └── package.json
+# Client (second terminal)
+cd client
+npm ci
+cp .env.example .env.local
+npm run dev                   # http://localhost:3000
 ```
 
----
+A throwaway database with Docker: `docker run -d -e POSTGRES_PASSWORD=blink -e POSTGRES_DB=blink -p 5432:5432 postgres:16`.
 
-## 🔧 Getting Started
+## Scripts (server)
+| Command | Purpose |
+|---|---|
+| `npm test` | Unit tests (no database needed) |
+| `npm run test:integration` | API tests against a real, migrated PostgreSQL (`DATABASE_URL`, `JWT_SECRET` set) |
+| `npm run check` | Syntax check of every server file |
+| `npm run migrate:deploy` / `migrate:status` | Apply / inspect migrations |
 
-### Prerequisites
-* **Node.js** (v18+ recommended)
-* **PostgreSQL** instance running locally or hosted.
+## Documentation
+[Architecture](docs/ARCHITECTURE.md) · [API](docs/API_DOCUMENTATION.md) · [Database](docs/DATABASE_SCHEMA.md) · [Environment variables](docs/ENVIRONMENT_VARIABLES.md) · [Deployment](docs/DEPLOYMENT.md) · [Testing](docs/TESTING.md) · [Uploads](docs/UPLOADS.md) · [Calling](docs/CALLING.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Audit](docs/CODEBASE_AUDIT.md)
 
-### 1. Server Setup
-1. Navigate to the server folder:
-   ```bash
-   cd server
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Create a `.env` file based on `.env.example`:
-   ```env
-   PORT=5001
-   DATABASE_URL="postgresql://username:password@localhost:5432/blink"
-   JWT_SECRET="your-jwt-secret-key"
-   GEMINI_API_KEY="optional-google-gemini-api-key"
-   ```
-4. Push the Prisma schema and generate client models:
-   ```bash
-   npx prisma db push
-   npx prisma generate
-   ```
-5. Start the server:
-   ```bash
-   npm start
-   ```
+## What is verified
+- **Unit tests** (about 190) cover validation, authorization rules, state machines, signing (including the AWS SigV4 worked example), and services against in-memory stand-ins for the database.
+- **CI** (`.github/workflows/ci.yml`) applies the migrations to PostgreSQL, checks they match `schema.prisma`, runs the API integration suite (auth, sessions, IDOR checks, WebSocket delivery, uploads, groups, rate limits), builds the client, and scans dependencies and secrets.
+- **Needs manual verification:** real audio/video calls between two browsers, file upload and voice recording in a browser, an S3/R2 bucket, ClamAV, the Gemini integration. Checklists are in `docs/CALLING.md` and `docs/UPLOADS.md`.
 
-### 2. Client Setup
-1. Navigate to the client folder:
-   ```bash
-   cd ../client
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Start the Next.js development server:
-   ```bash
-   npm run dev
-   ```
-4. Open [http://localhost:3000](http://localhost:3000) in your browser.
+## Tech stack
+Next.js (App Router), React, Tailwind CSS v4, Framer Motion, Lucide · Node.js, Express 5, `ws`, Prisma, PostgreSQL · WebRTC · optional Google Gemini.
 
----
-
-## 🧪 Sentiment Classifier Matching System
-
-The classifier uses strict word-boundary matching and recency weighting to keep themes stable:
-* **Recency Weighting:** Computes weight decay using `Math.pow(0.92, messages.length - 1 - index)` so that your latest messages are weighted most heavily.
-* **Divisor Tuning:** Divides maximum emotion scores by `2.5` to convert matching words directly to confidence values, ensuring single emotion signals cleanly cross the `0.60` threshold.
+## License
+No license has been chosen yet. Until one is added, all rights are reserved by the author.

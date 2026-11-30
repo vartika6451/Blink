@@ -7,7 +7,12 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --experimental-test-module-mocks --test \"tests/**/*.test.js\"",
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "test:integration": "node --test-force-exit --test \"tests-integration/**/*.test.js\"",
+    "prisma:generate": "prisma generate",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:status": "prisma migrate status",
+    "check": "node --check server.js && find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

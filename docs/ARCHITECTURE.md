@@ -94,3 +94,19 @@ Default is the local classifier. Sending text to Gemini requires a per-user `aiC
 
 - Registry access is blocked in the current sandbox; the code can be written and syntax-checked but not built or tested here.
 - PostgreSQL and Redis are not available in the sandbox. Migrations and integration tests must run in the owner's environment or CI.
+
+## 4. Current state (updated)
+
+Sections 1 and 2 describe the system as audited and the original target. The target has since been largely built as a modular monolith. In `server/`:
+
+| Folder | Role |
+|---|---|
+| `routes/`, `controllers/` | HTTP surface; thin, validate and delegate |
+| `services/` | Business rules and authorization (`access`, `messageService`, `friendService`, `groupService`, `callService`, `attachmentService`, `storyService`, `pollService`, `sessionService`, ...) |
+| `socket/` | WebSocket server (`socketHandler.js`) and the in-process connection registry |
+| `utils/` | Pure helpers (validation, rules, signing, file types, search parsing), fully unit tested |
+| `middleware/` | Auth, rate limiting, security headers |
+| `prisma/` | Schema and migrations |
+| `tests/`, `tests-integration/` | Unit tests with in-memory stand-ins, and API tests against real PostgreSQL |
+
+Not built: Redis adapter and presence, BullMQ (a database-polling scheduler with atomic claims is used instead), email flows, TypeScript, structured logging. These come first before running several API instances.
