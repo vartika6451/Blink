@@ -1,0 +1,69 @@
+name: Audit fix
+
+# Run manually (Actions tab -> "Audit fix" -> Run workflow).
+# Applies the non-breaking fixes from `npm audit fix` to the server and client,
+# re-runs the server unit tests, and opens a pull request with the updated lock files.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch the fixes should be proposed against
+        default: main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Fix server dependencies
+        working-directory: server
+        run: |
+          npm audit fix || true
+          npm ci
+          npx prisma generate
+          npm test
+
+      - name: Fix client dependencies
+        working-directory: client
+        run: |
+          npm audit fix || true
+          npm ci
+
+      - name: Client still builds
+        working-directory: client
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:5001/api
+          NEXT_PUBLIC_WS_URL: ws://localhost:5001
+
+      - name: Report what is left
+        run: |
+          echo "### Remaining server findings" >> "$GITHUB_STEP_SUMMARY"
+          (cd server && npm audit --omit=dev || true) | tail -40 >> "$GITHUB_STEP_SUMMARY"
+          echo "### Remaining client findings" >> "$GITHUB_STEP_SUMMARY"
+          (cd client && npm audit --omit=dev || true) | tail -40 >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: peter-evans/create-pull-request@v6
+        with:
+          branch: chore/audit-fix
+          base: ${{ inputs.base || 'main' }}
+          title: "chore: apply npm audit fixes"
+          commit-message: "chore: apply npm audit fixes (server and client)"
+          body: |
+            Result of `npm audit fix` (non-breaking updates only) for `server/` and `client/`.
+            The server unit tests and the client production build passed in this run.
+            Anything still reported by `npm audit` needs a breaking upgrade and is listed in the run summary.
+            Close and reopen this pull request to trigger the full CI run (pull requests created by the default token do not start workflows).
+          add-paths: |
+            server/package.json
+            server/package-lock.json
+            client/package.json
+            client/package-lock.json

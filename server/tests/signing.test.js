@@ -35,7 +35,7 @@ test("local file tokens verify only for the right file, unexpired, untampered", 
   assert.equal(verifyFileToken("secret", "att-2", exp, sig), false);
   assert.equal(verifyFileToken("other", "att-1", exp, sig), false);
   assert.equal(verifyFileToken("secret", "att-1", exp + 1, sig), false);
-  assert.equal(verifyFileToken("secret", "att-1", exp, sig.slice(0, -2) + "00"), false);
+  assert.equal(verifyFileToken("secret", "att-1", exp, sig.slice(0, -1) + (sig.endsWith("0") ? "1" : "0")), false);
   assert.equal(verifyFileToken("secret", "att-1", exp, "zz"), false);
   assert.equal(verifyFileToken("secret", "att-1", exp, undefined), false);
   const past = Date.now() - 1;

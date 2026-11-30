@@ -119,7 +119,8 @@ test("signed links resolve once valid, and fail when tampered with, expired, or 
   assert.equal(ok.attachment.id, a.id);
   assert.match(ok.disposition, /^inline; filename="a\.png"/);
   await assert.rejects(() => svc.resolveSignedFile(b.id, exp, sig), { status: 404 });
-  await assert.rejects(() => svc.resolveSignedFile(a.id, exp, sig.replace(/.$/, "0")), { status: 404 });
+  const flipped = sig.slice(0, -1) + (sig.endsWith("0") ? "1" : "0"); // always differs from the real signature
+  await assert.rejects(() => svc.resolveSignedFile(a.id, exp, flipped), { status: 404 });
   await assert.rejects(() => svc.resolveSignedFile(a.id, String(Number(exp) + 1), sig), { status: 404 });
   await assert.rejects(() => svc.resolveSignedFile(a.id, String(Date.now() - 1), sig), { status: 404 });
 });
