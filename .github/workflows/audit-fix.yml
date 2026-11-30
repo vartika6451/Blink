@@ -5,6 +5,13 @@ name: Audit fix
 # re-runs the server unit tests, and opens a pull request with the updated lock files.
 on:
   workflow_dispatch:
+    inputs:
+      base:
+        description: Branch the fixes should be proposed against
+        default: main
+  # Runs once when this branch is pushed, so it works before the workflow reaches the default branch.
+  push:
+    branches: [chore/audit-fix-workflow]
 
 permissions:
   contents: write
@@ -50,7 +57,7 @@ jobs:
       - uses: peter-evans/create-pull-request@v6
         with:
           branch: chore/audit-fix
-          base: ${{ github.ref_name }}
+          base: ${{ inputs.base || 'chore/ci-docs-integration' }}
           title: "chore: apply npm audit fixes"
           commit-message: "chore: apply npm audit fixes (server and client)"
           body: |
