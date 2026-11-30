@@ -55,6 +55,17 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Stories
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/stories` | `{attachmentId, caption?, audience: "FRIENDS"\|"SELECTED", userIds?}`. The media is an image or video you uploaded with `POST /attachments` and have not sent. Max 30 active stories. 40/hour |
+| GET | `/stories` | `{feed, viewCounts}`. Stories you may see, grouped by author: your own row first, then people with unseen stories. Each story has `media`, `caption`, `viewed`, `expiresAt` |
+| POST | `/stories/:id/view` | Counts your view once (never for the author) |
+| GET | `/stories/:id/viewers` | Author only |
+| DELETE | `/stories/:id` | Author only; deletes the media file |
+
+Visibility: the author, plus friends (all friends, or only the selected ones) for 24 hours. Strangers, blocked users and former friends get 404, also when requesting the media link (`/attachments/:id/url`). Expired stories and their files are deleted by the 10-second background sweep. Not included: story reactions or replies, story notifications, viewing history for viewers.
+
 ## Polls
 | Method | Path | Notes |
 |---|---|---|

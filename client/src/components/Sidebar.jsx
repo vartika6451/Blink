@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { MessageSquare, Users, Sparkles, Settings, LogOut, FileText, Save, Trash } from "lucide-react";
+import { MessageSquare, Users, Sparkles, Settings, LogOut, FileText, Save, Trash, Camera } from "lucide-react";
 import Avatar from "./Avatar";
 import { useAuth } from "../context/AuthContext";
 
@@ -21,6 +21,7 @@ const Sidebar = () => {
 
   const navItems = [
     { name: "CHAT", path: "/chat", icon: <MessageSquare size={24} className="text-[var(--color-brand-border)]" /> },
+    { name: "STORIES", path: "/stories", icon: <Camera size={24} className="text-[var(--color-brand-border)]" /> },
     { name: "CONNECT", path: "/friends", icon: <Users size={24} className="text-[var(--color-brand-border)]" /> },
     { name: "STUDIO", path: "/cards", icon: <Sparkles size={24} className="text-[var(--color-brand-border)]" /> },
     { name: "SETTINGS", path: "/settings", icon: <Settings size={24} className="text-[var(--color-brand-border)]" /> },

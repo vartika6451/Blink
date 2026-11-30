@@ -26,6 +26,9 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (stories)
+- Photo and video stories that expire after 24 hours, shown to all friends or selected friends, with a story viewer, view counts, a viewers list for the author, and delete. New Stories page and sidebar link. Story media follows the same private-storage rules as attachments.
+
 ### Added (polls)
 - Create polls in any chat (2 to 6 options, optional multiple choice). Live results with who voted, change or withdraw your vote, creator can close the poll.
 

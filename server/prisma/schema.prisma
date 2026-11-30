@@ -37,6 +37,9 @@ model User {
   bookmarks         MessageBookmark[]
   pinnedMessages    MessagePin[]
   pollVotes         PollVote[]
+  stories           Story[]
+  storyViews        StoryView[]
+  storyAudiences    StoryAudience[]
 }
 
 enum ConversationType {
@@ -336,6 +339,7 @@ model Attachment {
 
   uploader     User           @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
   message      Message?       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  story        Story?
 
   @@index([messageId])
   @@index([uploaderId, messageId, createdAt])
@@ -405,4 +409,52 @@ model PollVote {
 
   @@unique([optionId, userId])
   @@index([userId])
+}
+
+enum StoryAudienceType {
+  FRIENDS
+  SELECTED
+}
+
+// A photo or video visible for 24 hours. The media is an Attachment (private storage, signed links).
+model Story {
+  id           String            @id @default(uuid())
+  authorId     String
+  attachmentId String            @unique
+  caption      String?
+  audience     StoryAudienceType @default(FRIENDS)
+  createdAt    DateTime          @default(now())
+  expiresAt    DateTime
+
+  author       User              @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  attachment   Attachment        @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  views        StoryView[]
+  audienceUsers StoryAudience[]
+
+  @@index([authorId, expiresAt])
+  @@index([expiresAt])
+}
+
+model StoryView {
+  id       String   @id @default(uuid())
+  storyId  String
+  viewerId String
+  viewedAt DateTime @default(now())
+
+  story    Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer   User     @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, viewerId])
+}
+
+// Friends allowed to see a SELECTED story.
+model StoryAudience {
+  id      String @id @default(uuid())
+  storyId String
+  userId  String
+
+  story   Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
 }

@@ -4,6 +4,7 @@ import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { getStorage } from "./storage.js";
 import { isConversationMember } from "./access.js";
+import { canViewStoryMedia } from "./storyService.js";
 import { HttpError, ValidationError, isUuid } from "../utils/validate.js";
 import { detectFileType, assertWithinLimit, newStorageKey, sanitizeDisplayName, contentDisposition } from "../utils/fileTypes.js";
 import { signFileToken, verifyFileToken } from "../utils/signing.js";
@@ -39,7 +40,7 @@ export const uploadAttachment = async (userId, { buffer, originalName, voice = f
   if (!type) throw new ValidationError("This file type is not allowed. You can send images, videos, audio and PDF files.");
   assertWithinLimit(type.kind, buffer.length);
 
-  const pending = await prisma.attachment.count({ where: { uploaderId: userId, messageId: null } });
+  const pending = await prisma.attachment.count({ where: { uploaderId: userId, messageId: null, story: { is: null } } });
   if (pending >= MAX_PENDING_PER_USER) throw new HttpError(429, "Send or remove your pending attachments before uploading more.");
 
   await scanIfConfigured(buffer);
@@ -61,9 +62,12 @@ export const uploadAttachment = async (userId, { buffer, originalName, voice = f
 /** An attachment is visible to its uploader until it is sent, then to members of the message's conversation. */
 const loadAuthorized = async (userId, attachmentId) => {
   if (!isUuid(attachmentId)) throw notFound();
-  const row = await prisma.attachment.findUnique({ where: { id: attachmentId }, include: { message: { select: { conversationId: true, deletedAt: true } } } });
+  const row = await prisma.attachment.findUnique({ where: { id: attachmentId }, include: { message: { select: { conversationId: true, deletedAt: true } }, story: { select: { id: true } } } });
   if (!row) throw notFound();
-  if (!row.message) {
+  if (row.story) {
+    // Story media follows the story's audience and 24 hour lifetime.
+    if (!(await canViewStoryMedia(userId, row.story.id))) throw notFound();
+  } else if (!row.message) {
     if (row.uploaderId !== userId) throw notFound();
   } else if (row.message.deletedAt || !(await isConversationMember(userId, row.message.conversationId))) {
     throw notFound();
@@ -114,7 +118,7 @@ export const deleteForMessage = async (messageId) => {
 
 export const removePending = async (userId, attachmentId) => {
   if (!isUuid(attachmentId)) throw notFound();
-  const row = await prisma.attachment.findFirst({ where: { id: attachmentId, uploaderId: userId, messageId: null } });
+  const row = await prisma.attachment.findFirst({ where: { id: attachmentId, uploaderId: userId, messageId: null, story: { is: null } } });
   if (!row) throw notFound();
   await prisma.attachment.deleteMany({ where: { id: row.id, messageId: null } });
   await getStorage().delete(row.storageKey).catch(() => {});
@@ -123,7 +127,7 @@ export const removePending = async (userId, attachmentId) => {
 /** Deletes uploads that were never attached to a message. */
 export const cleanupOrphans = async (now = new Date()) => {
   const rows = await prisma.attachment.findMany({
-    where: { messageId: null, createdAt: { lt: new Date(now.getTime() - ORPHAN_AGE_MS) } },
+    where: { messageId: null, story: { is: null }, createdAt: { lt: new Date(now.getTime() - ORPHAN_AGE_MS) } },
     select: { id: true, storageKey: true },
     take: 200,
   });
