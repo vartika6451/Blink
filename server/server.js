@@ -17,6 +17,7 @@ import aiRoutes from "./routes/ai.js";
 import groupRoutes from "./routes/groups.js";
 import callRoutes from "./routes/calls.js";
 import uploadRoutes from "./routes/uploads.js";
+import settingsRoutes from "./routes/settings.js";
 import { serveFile } from "./controllers/uploadController.js";
 
 const app = express();
@@ -66,6 +67,7 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/groups", groupRoutes);
 app.use("/api/calls", callRoutes);
 app.use("/api/attachments", uploadRoutes);
+app.use("/api/settings", settingsRoutes);
 // Signed, short-lived file links (local storage driver).
 app.get("/files/:id", serveFile);
 

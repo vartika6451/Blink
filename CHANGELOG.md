@@ -26,6 +26,11 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Changed (settings now do what they say)
+- Privacy settings are real and enforced on the server: read receipts, online status, appear in search.
+- Removed controls that did nothing: the fake "Desktop Push Notifications" and "Discoverable via email" toggles and the "Save Settings" button (theme and other settings apply immediately).
+- Profile page: removed the hard-coded location and "Member since July 2026"; shows the real join date. The Friends count is now real friendships (it used to be the number of conversations).
+
 ### Added (attachments)
 - Send images, videos, audio, PDFs and voice messages (up to 5 per message) with upload progress, drag and drop, and a Shared media gallery per conversation.
 - Server-side type detection from file bytes, per-kind size limits, random storage keys, private storage, 5-minute signed links, optional ClamAV scanning, cleanup of unsent uploads, files deleted with their message. Local-disk and S3-compatible (S3, R2, MinIO) storage drivers.

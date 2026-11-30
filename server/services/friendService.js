@@ -5,6 +5,8 @@ import { isUuid, HttpError } from "../utils/validate.js";
 import { isBotUser } from "../utils/bots.js";
 import { orderedPair } from "../utils/friendUtils.js";
 import { clients } from "../socket/registry.js";
+import { getPrivacyMap } from "./privacyService.js";
+import { presenceFor } from "../utils/privacy.js";
 
 const PUBLIC_USER = { id: true, name: true, username: true, profileImage: true, bio: true };
 const notFoundUser = () => new HttpError(404, "User not found");
@@ -142,10 +144,9 @@ export const listFriends = async (me) => {
     include: { userA: { select: PUBLIC_USER }, userB: { select: PUBLIC_USER } },
     orderBy: { createdAt: "desc" },
   });
-  return rows.map((r) => {
-    const friend = r.userAId === me ? r.userB : r.userA;
-    return { ...friend, status: clients.has(friend.id) ? "online" : "offline", since: r.createdAt };
-  });
+  const friends = rows.map((r) => ({ friend: r.userAId === me ? r.userB : r.userA, since: r.createdAt }));
+  const privacy = await getPrivacyMap(friends.map((f) => f.friend.id));
+  return friends.map(({ friend, since }) => ({ ...friend, status: presenceFor(clients.has(friend.id), privacy.get(friend.id)), since }));
 };
 
 export const listRequests = async (me) => {

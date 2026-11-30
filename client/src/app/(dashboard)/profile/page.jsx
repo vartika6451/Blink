@@ -141,17 +141,14 @@ const Profile = () => {
 
           <div className="h-[1px] bg-zinc-100 dark:bg-zinc-800 w-full my-6" />
 
-          {/* Social details mockup */}
-          <div className="w-full space-y-3 text-left">
-            <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-zinc-500">
-              <Globe size={14} className="text-gray-400 dark:text-zinc-500" />
-              <span>Location: San Francisco, CA</span>
+          {profileData?.memberSince && (
+            <div className="w-full text-left">
+              <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-zinc-500">
+                <User size={14} className="text-gray-400 dark:text-zinc-500" />
+                <span>Member since {new Date(profileData.memberSince).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</span>
+              </div>
             </div>
-            <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-zinc-500">
-              <User size={14} className="text-gray-400 dark:text-zinc-500" />
-              <span>Member since: July 2026</span>
-            </div>
-          </div>
+          )}
         </Card>
 
         {/* Stats and Achievements Panel */}

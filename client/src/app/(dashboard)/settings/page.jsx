@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Palette, Bell, Shield, LogOut, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "react-hot-toast";
 import { useAuth } from "../../../context/AuthContext";
 import { useTheme } from "../../../context/ThemeContext";
@@ -25,10 +26,22 @@ const Settings = () => {
   } = useTheme();
   const router = useRouter();
 
-  // Settings State Mock
-  const [notifications, setNotifications] = useState(true);
-  const [readReceipts, setReadReceipts] = useState(true);
-  const [profileSearchable, setProfileSearchable] = useState(true);
+  // Privacy settings (stored and enforced by the server)
+  const [privacy, setPrivacy] = useState(null);
+  useEffect(() => {
+    api.get("/settings/privacy").then((res) => setPrivacy(res.data.privacy)).catch(() => toast.error("Could not load privacy settings"));
+  }, []);
+  const togglePrivacy = async (key) => {
+    const next = !privacy[key];
+    setPrivacy((p) => ({ ...p, [key]: next })); // optimistic
+    try {
+      const res = await api.put("/settings/privacy", { privacy: { [key]: next } });
+      setPrivacy(res.data.privacy);
+    } catch (err) {
+      setPrivacy((p) => ({ ...p, [key]: !next }));
+      toast.error(err.response?.data?.message || "Could not save that setting");
+    }
+  };
 
   // AI assistant privacy (real, stored on the server)
   const [aiStatus, setAiStatus] = useState(null);
@@ -71,12 +84,6 @@ const Settings = () => {
     }
     await logout();
     router.push("/login");
-  };
-
-  const handleSaveSettings = () => {
-    toast.success("Settings saved successfully!", {
-      style: { background: "#18181B", color: "#fff", border: "1px solid #27272A" },
-    });
   };
 
   const handleLogout = () => {
@@ -270,83 +277,55 @@ const Settings = () => {
         </Card>
 
         {/* Notification Settings */}
-        <Card variant="glass" className="p-6 space-y-4">
+        <Card variant="glass" className="p-6 space-y-3">
           <h3 className="text-sm font-bold text-zinc-800 dark:text-zinc-200 tracking-tight flex items-center gap-2">
             <Bell size={16} className="text-[var(--color-brand-accent-pink)]" />
             <span>Notifications</span>
           </h3>
-
-          <div className="flex items-center justify-between text-xs py-2">
-            <div>
-              <h4 className="font-semibold text-zinc-800 dark:text-zinc-200">Desktop Push Notifications</h4>
-              <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">Show notifications on incoming messages</p>
-            </div>
-            <button
-              onClick={() => setNotifications(!notifications)}
-              className={`w-10 h-6 rounded-full transition-all cursor-pointer relative ${
-                notifications ? "bg-[var(--color-brand-accent-pink)]" : "bg-zinc-200 dark:bg-zinc-850"
-              }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${
-                  notifications ? "left-5" : "left-1"
-                }`}
-              />
-            </button>
-          </div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Choose which in-app notifications you receive. Browser push notifications are not available yet.
+          </p>
+          <Link href="/notifications" className="inline-block text-xs font-bold text-[var(--color-brand-accent-pink)] underline">
+            Manage notifications
+          </Link>
         </Card>
 
         {/* Privacy Settings */}
-        <Card variant="glass" className="p-6 space-y-4">
+        <Card variant="glass" className="p-6 space-y-2">
           <h3 className="text-sm font-bold text-zinc-800 dark:text-zinc-200 tracking-tight flex items-center gap-2">
             <Shield size={16} className="text-[var(--color-brand-accent-pink)]" />
-            <span>Security & Privacy</span>
+            <span>Privacy</span>
           </h3>
 
-          <div className="flex items-center justify-between text-xs py-3 border-b border-zinc-100 dark:border-zinc-800/80">
-            <div>
-              <h4 className="font-semibold text-zinc-800 dark:text-zinc-200">Send Read Receipts</h4>
-              <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">Let contacts see when you read messages</p>
-            </div>
-            <button
-              onClick={() => setReadReceipts(!readReceipts)}
-              className={`w-10 h-6 rounded-full transition-all cursor-pointer relative ${
-                readReceipts ? "bg-[var(--color-brand-accent-pink)]" : "bg-zinc-200 dark:bg-zinc-850"
-              }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${
-                  readReceipts ? "left-5" : "left-1"
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between text-xs py-2">
-            <div>
-              <h4 className="font-semibold text-zinc-800 dark:text-zinc-200">Discoverable via email</h4>
-              <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">Let users search for your profile by email</p>
-            </div>
-            <button
-              onClick={() => setProfileSearchable(!profileSearchable)}
-              className={`w-10 h-6 rounded-full transition-all cursor-pointer relative ${
-                profileSearchable ? "bg-[var(--color-brand-accent-pink)]" : "bg-zinc-200 dark:bg-zinc-850"
-              }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${
-                  profileSearchable ? "left-5" : "left-1"
-                }`}
-              />
-            </button>
-          </div>
+          {privacy === null ? (
+            <p className="text-xs text-gray-400">Loading...</p>
+          ) : (
+            [
+              { key: "readReceipts", title: "Read receipts", text: "Show when you have read messages. If you turn this off you also stop seeing when others read yours." },
+              { key: "showOnline", title: "Show when I'm online", text: "Let your contacts see that you are online." },
+              { key: "searchable", title: "Appear in search", text: "Let people find you by name or username when they add friends or start a chat." },
+            ].map((item) => (
+              <div key={item.key} className="flex items-center justify-between gap-4 text-xs py-3 border-b last:border-b-0 border-zinc-100 dark:border-zinc-800/80">
+                <div>
+                  <h4 id={`privacy-${item.key}`} className="font-semibold text-zinc-800 dark:text-zinc-200">{item.title}</h4>
+                  <p className="text-zinc-500 dark:text-zinc-400 mt-0.5">{item.text}</p>
+                </div>
+                <button
+                  role="switch"
+                  aria-checked={privacy[item.key]}
+                  aria-labelledby={`privacy-${item.key}`}
+                  onClick={() => togglePrivacy(item.key)}
+                  className={`w-10 h-6 shrink-0 rounded-full transition-all cursor-pointer relative ${privacy[item.key] ? "bg-[var(--color-brand-accent-pink)]" : "bg-zinc-200 dark:bg-zinc-700"}`}
+                >
+                  <span className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-all ${privacy[item.key] ? "left-5" : "left-1"}`} />
+                </button>
+              </div>
+            ))
+          )}
         </Card>
 
         {/* Save & Action Block */}
         <div className="flex gap-4 pt-2">
-          <Button variant="primary" size="md" onClick={handleSaveSettings} className="px-8">
-            Save Settings
-          </Button>
           <Button variant="outline" size="md" onClick={handleLogout} className="px-8" iconBefore={<LogOut size={16} />}>
             Logout from Blink
           </Button>

@@ -9,6 +9,7 @@ import { broadcastToConversation } from "../services/realtime.js";
 import { assertDirectMessagingAllowed } from "../services/friendService.js";
 import * as calls from "../services/callService.js";
 import { getActiveSession } from "../services/sessionService.js";
+import { getPrivacy } from "../services/privacyService.js";
 import { serializeMessage, validateClientId, validateAttachmentIds, resolveMessageText } from "../utils/messageFormat.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { generateText, isGeminiConfigured } from "../utils/gemini.js";
@@ -252,6 +253,7 @@ async function handleMarkRead(ws, userId, payload) {
   const conversationId = payload?.conversationId;
   if (!(await assertMember(ws, userId, conversationId))) return sendForbidden(ws);
   const lastReadAt = await markConversationRead(userId, conversationId);
+  if (!(await getPrivacy(userId)).readReceipts) return undefined; // counts are kept; peers are not told
   await broadcastToConversation(
     conversationId,
     { type: "READ", payload: { conversationId, userId, lastReadAt } },
