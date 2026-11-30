@@ -24,6 +24,8 @@ import ForwardModal from "../../../components/ForwardModal";
 import StarredModal from "../../../components/StarredModal";
 import PinnedModal from "../../../components/PinnedModal";
 import DisappearingModal from "../../../components/DisappearingModal";
+import PollModal from "../../../components/PollModal";
+import PollView from "../../../components/PollView";
 import { formatBytes } from "../../../utils/attachmentUrls";
 import { loadDraft, saveDraft } from "../../../utils/drafts";
 
@@ -73,6 +75,7 @@ const Chat = () => {
   const [editingId, setEditingId] = useState(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [draftTick, setDraftTick] = useState(0); // re-renders the chat list when a draft changes
+  const [pollOpen, setPollOpen] = useState(false);
   const [disappearOpen, setDisappearOpen] = useState(false);
   const [pins, setPins] = useState([]);
   const [pinsOpen, setPinsOpen] = useState(false);
@@ -321,6 +324,24 @@ const Chat = () => {
     }
   };
 
+  const votePoll = async (msg, optionIds) => {
+    try {
+      const res = await api.post(`/chat/poll/${msg.poll.id}/vote`, { optionIds });
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, poll: res.data.poll } : m)));
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not record your vote");
+    }
+  };
+
+  const closePoll = async (msg) => {
+    try {
+      const res = await api.post(`/chat/poll/${msg.poll.id}/close`);
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, poll: res.data.poll } : m)));
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not close the poll");
+    }
+  };
+
   const toggleStar = async (msg) => {
     const next = !starredIds.has(msg.id);
     setStarredIds((prev) => {
@@ -488,6 +509,11 @@ const Chat = () => {
           if (current && current.id === conversationId) updateEmotion(emotion, confidence);
           break;
         }
+        case "POLL_UPDATED":
+          if (activeChatRef.current?.id === data.payload.conversationId) {
+            setMessages((prev) => prev.map((m) => (m.id === data.payload.messageId ? { ...m, poll: data.payload.poll } : m)));
+          }
+          break;
         case "MESSAGES_EXPIRED":
           if (activeChatRef.current?.id === data.payload.conversationId) {
             const gone = new Set(data.payload.messageIds);
@@ -1176,7 +1202,11 @@ const Chat = () => {
                                 <em className="opacity-60 font-medium">Message deleted</em>
                               ) : (
                                 <>
-                                  {msg.text}
+                                  {msg.poll ? (
+                                    <PollView poll={msg.poll} meId={user?.id} isOwner={msg.senderId === user?.id} onVote={(ids) => votePoll(msg, ids)} onClose={() => closePoll(msg)} />
+                                  ) : (
+                                    msg.text
+                                  )}
                                   {msg.attachments?.length > 0 && (
                                     <span className={`flex flex-col gap-2 ${msg.text ? "mt-2" : ""}`}>
                                       {msg.attachments.map((a) => (
@@ -1228,12 +1258,12 @@ const Chat = () => {
                                 <button type="button" onClick={() => setReplyingTo(msg)} className="hover:text-gray-700">Reply</button>
                                 <button type="button" onClick={() => toggleStar(msg)} aria-pressed={starredIds.has(msg.id)} className="hover:text-gray-700">{starredIds.has(msg.id) ? "Unstar" : "Star"}</button>
                                 <button type="button" onClick={() => togglePin(msg, !pins.some((p) => p.id === msg.id))} className="hover:text-gray-700">{pins.some((p) => p.id === msg.id) ? "Unpin" : "Pin"}</button>
-                                {msg.text && <button type="button" onClick={() => setForwardMsg(msg)} className="hover:text-gray-700">Forward</button>}
+                                {msg.text && !msg.poll && <button type="button" onClick={() => setForwardMsg(msg)} className="hover:text-gray-700">Forward</button>}
                                 {msg.text && <button type="button" onClick={() => navigator.clipboard?.writeText(msg.text).then(() => toast.success("Copied"), () => toast.error("Could not copy"))} className="hover:text-gray-700">Copy</button>}
                                 <button type="button" onClick={() => { setAiTarget({ id: msg.id, text: msg.text.slice(0, 120) }); setAiOpen(true); }} className="hover:text-gray-700">AI</button>
                                 {isOutgoing && (
                                   <>
-                                    {msg.text && <button type="button" onClick={() => startEditing(msg)} className="hover:text-gray-700">Edit</button>}
+                                    {msg.text && !msg.poll && <button type="button" onClick={() => startEditing(msg)} className="hover:text-gray-700">Edit</button>}
                                     <button type="button" onClick={() => handleDeleteMessage(msg)} className="hover:text-red-600">Delete</button>
                                   </>
                                 )}
@@ -1326,6 +1356,15 @@ const Chat = () => {
                     className="p-3 bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-zinc-500 hover:text-[var(--color-brand-accent-pink)] transition-all flex items-center justify-center cursor-pointer"
                   >
                     <Mic size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (activeChat?.id ? setPollOpen(true) : toast.error("Open a conversation first"))}
+                    aria-label="Create a poll"
+                    title="Create a poll"
+                    className="px-3 py-2.5 bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-sm transition-all flex items-center justify-center cursor-pointer"
+                  >
+                    <span aria-hidden>📊</span>
                   </button>
                   <button
                     type="button"
@@ -1741,6 +1780,7 @@ const Chat = () => {
 
       {activeChat?.id && <SharedMediaModal isOpen={mediaOpen} onClose={() => setMediaOpen(false)} conversationId={activeChat.id} />}
       {activeChat?.id && <DisappearingModal isOpen={disappearOpen} onClose={() => setDisappearOpen(false)} conversationId={activeChat.id} current={activeChat.disappearAfterSeconds} />}
+      {activeChat?.id && <PollModal isOpen={pollOpen} onClose={() => setPollOpen(false)} conversationId={activeChat.id} />}
       <ForwardModal isOpen={Boolean(forwardMsg)} onClose={() => setForwardMsg(null)} message={forwardMsg} conversations={conversations} />
       <PinnedModal isOpen={pinsOpen} onClose={() => setPinsOpen(false)} pins={pins} onUnpin={(m) => togglePin(m, false)} />
       <StarredModal

@@ -16,6 +16,7 @@ export const MESSAGE_INCLUDE = {
   replyTo: { include: { sender: { select: { name: true } } } },
   reactions: { select: { emoji: true, userId: true }, orderBy: { createdAt: "asc" } },
   attachments: { select: { id: true, kind: true, mime: true, size: true, originalName: true }, orderBy: { createdAt: "asc" } },
+  poll: { include: { options: { orderBy: { position: "asc" }, include: { votes: { select: { userId: true } } } } } },
 };
 
 const notFound = () => new HttpError(404, "Message not found");
@@ -24,7 +25,7 @@ const notFound = () => new HttpError(404, "Message not found");
  * Creates a message, idempotently when a clientId is supplied.
  * @returns {{message: object, duplicate: boolean}}
  */
-export const createMessage = async ({ senderId, conversationId, text, clientId = null, replyToId = null, attachmentIds = [], forwarded = false }) => {
+export const createMessage = async ({ senderId, conversationId, text, clientId = null, replyToId = null, attachmentIds = [], forwarded = false, poll = null }) => {
   const findByClientId = () =>
     prisma.message.findUnique({ where: { senderId_clientId: { senderId, clientId } }, include: MESSAGE_INCLUDE });
 
@@ -45,10 +46,15 @@ export const createMessage = async ({ senderId, conversationId, text, clientId =
   try {
     const now = new Date();
     const expiresAt = await expiryFor(conversationId, now);
-    if (attachmentIds.length > 0) {
+    if (attachmentIds.length > 0 || poll) {
       // Message, attachment claim and bookkeeping commit together or not at all.
       const message = await prisma.$transaction(async (tx) => {
-        const created = await tx.message.create({ data: { text, senderId, conversationId, clientId, replyToId, forwarded, expiresAt } });
+        const created = await tx.message.create({
+          data: {
+            text, senderId, conversationId, clientId, replyToId, forwarded, expiresAt,
+            ...(poll ? { poll: { create: { question: poll.question, multiple: poll.multiple, options: { create: poll.options.map((t, position) => ({ text: t, position })) } } } } : {}),
+          },
+        });
         await attachToMessage(tx, senderId, created.id, attachmentIds);
         await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: now } });
         await tx.conversationParticipant.updateMany({ where: { conversationId, userId: senderId }, data: { lastReadAt: now } });
