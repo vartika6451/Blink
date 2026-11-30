@@ -26,6 +26,9 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (drafts)
+- Unsent text is kept per conversation in this browser, restored when you return, and shown as "Draft:" in the chat list. Drafts are never sent to the server, expire after 14 days, and are cleared on logout.
+
 ### Added (disappearing messages)
 - Per-chat timer (1 hour, 1 day, 7 days). New messages are permanently deleted for everyone when it runs out, files included. A timer button in the chat header controls it; messages show a timer marker.
 
