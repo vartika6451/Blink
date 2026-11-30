@@ -18,6 +18,10 @@
 | `GEMINI_MODEL` | no | Default `gemini-2.5-flash` |
 | `ALLOW_CLOUD_AI_CLASSIFICATION` | no | `true` sends recent chat text to Gemini for mood detection. Default off. Do not enable without telling users |
 | `STUN_URLS` / `TURN_URLS` / `TURN_SECRET` | Calling. See `docs/CALLING.md`. `TURN_SECRET` is server-only |
+| `STORAGE_DRIVER` | no | `local` (default) or `s3`. See `docs/UPLOADS.md` |
+| `UPLOAD_DIR` / `API_PUBLIC_URL` | no | Local driver: folder and public API URL used in signed links |
+| `S3_ENDPOINT` `S3_BUCKET` `S3_ACCESS_KEY_ID` `S3_SECRET_ACCESS_KEY` `S3_REGION` `S3_FORCE_PATH_STYLE` | s3 only | S3-compatible private bucket. Server-only secrets |
+| `CLAMAV_HOST` / `CLAMAV_PORT` | no | Enables virus scanning of uploads (fail closed) |
 | `WS_MAX_CONNECTIONS` | no | WebSocket cap per process, default 5000 |
 
 ## Client (`client/.env.local`)

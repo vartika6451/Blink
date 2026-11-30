@@ -26,6 +26,10 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (attachments)
+- Send images, videos, audio, PDFs and voice messages (up to 5 per message) with upload progress, drag and drop, and a Shared media gallery per conversation.
+- Server-side type detection from file bytes, per-kind size limits, random storage keys, private storage, 5-minute signed links, optional ClamAV scanning, cleanup of unsent uploads, files deleted with their message. Local-disk and S3-compatible (S3, R2, MinIO) storage drivers.
+
 ### Added (sessions and token security)
 - Short-lived (15 min) access tokens plus single-use rotating refresh tokens in an `HttpOnly` cookie, hashed at rest, with replay detection that revokes the session.
 - Real logout (the server ends the session), "sign out of all devices", and a Devices & Sessions list with per-device sign-out. Revoking a session closes its WebSockets.

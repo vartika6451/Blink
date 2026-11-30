@@ -55,6 +55,17 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Attachments
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/attachments` | Raw file body. Returns `{attachment: {id, kind, mime, size, name}}`. 60/hour. See `docs/UPLOADS.md` |
+| DELETE | `/attachments/:id` | Remove your own unsent upload |
+| GET | `/attachments/:id/url` | `{url, expiresAt, ...}`. Link valid 5 minutes. Uploader (while unsent) or conversation members only; otherwise 404 |
+| GET | `/chat/conversation/:id/media?kind=IMAGE\|VIDEO\|AUDIO\|DOCUMENT&cursor=&limit=` | Shared media gallery (members only) |
+| GET | `/files/:id?exp=&sig=` | Signed file link for the local storage driver (no bearer token) |
+
+Send with `attachmentIds` (up to 5 distinct ids) on `POST /chat/message` or the `SEND_MESSAGE` socket event. Text may be empty when attachments are present. Messages carry `attachments: [{id, kind, mime, size, name}]` (never storage keys or links).
+
 ## Message search
 `GET /chat/search?q=&conversationId=&tz=&limit=&cursor=` (30/min). `q` is 2 to 200 characters of everyday text. The server extracts: a time range (`today`, `yesterday`, `this week`, `last week`, `this month`, `last month`, `last N days`, `in March [2025]`), a sender (`from sam`, `from me`), and up to 6 keywords that must all appear (case-insensitive, exact words, not synonyms). `tz` is the browser's `Date#getTimezoneOffset()` so "today" matches the user's day. Returns `{query: {keywords, description}, results: [{message, conversation: {id, name, isGroup}}], nextCursor}`.
 

@@ -16,6 +16,8 @@ import notificationRoutes from "./routes/notifications.js";
 import aiRoutes from "./routes/ai.js";
 import groupRoutes from "./routes/groups.js";
 import callRoutes from "./routes/calls.js";
+import uploadRoutes from "./routes/uploads.js";
+import { serveFile } from "./controllers/uploadController.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -33,7 +35,7 @@ app.use(
       return cb(null, false);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-File-Name", "X-Upload-Kind"],
     credentials: true, // the refresh cookie
     maxAge: 600,
   })
@@ -63,6 +65,9 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/groups", groupRoutes);
 app.use("/api/calls", callRoutes);
+app.use("/api/attachments", uploadRoutes);
+// Signed, short-lived file links (local storage driver).
+app.get("/files/:id", serveFile);
 
 app.get("/", (req, res) => {
   res.status(200).json({ message: "Welcome to the Blink API", status: "online" });
