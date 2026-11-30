@@ -36,6 +36,7 @@ model User {
   settings          UserSettings?
   bookmarks         MessageBookmark[]
   pinnedMessages    MessagePin[]
+  pollVotes         PollVote[]
 }
 
 enum ConversationType {
@@ -110,6 +111,7 @@ model Message {
   attachments    Attachment[]
   bookmarks      MessageBookmark[]
   pin            MessagePin?
+  poll           Poll?
 
   @@unique([senderId, clientId])
   @@index([conversationId, createdAt, id])
@@ -366,4 +368,41 @@ model MessagePin {
   pinnedBy       User         @relation(fields: [pinnedById], references: [id], onDelete: Cascade)
 
   @@index([conversationId, pinnedAt])
+}
+
+// A poll lives inside a chat message. Votes are visible to the conversation (not anonymous).
+model Poll {
+  id          String       @id @default(uuid())
+  messageId   String       @unique
+  question    String
+  multiple    Boolean      @default(false)
+  closedAt    DateTime?
+
+  message     Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  options     PollOption[]
+}
+
+model PollOption {
+  id       String     @id @default(uuid())
+  pollId   String
+  text     String
+  position Int
+
+  poll     Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes    PollVote[]
+
+  @@unique([pollId, position])
+}
+
+model PollVote {
+  id        String     @id @default(uuid())
+  optionId  String
+  userId    String
+  createdAt DateTime   @default(now())
+
+  option    PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([optionId, userId])
+  @@index([userId])
 }

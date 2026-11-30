@@ -55,6 +55,15 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Polls
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/chat/poll` | `{conversationId, question (1-200), options (2-6, each 1-80, distinct), multiple?, clientId?}`. Posts a message that carries the poll |
+| POST | `/chat/poll/:pollId/vote` | `{optionIds}`: replaces your choices; `[]` withdraws. One option unless `multiple`. 409 when closed |
+| POST | `/chat/poll/:pollId/close` | Only the poll's creator |
+
+Messages carry `poll: {id, question, multiple, closed, options: [{id, text, userIds}]}`. Votes are public to the conversation (not anonymous). Event: `POLL_UPDATED {conversationId, messageId, poll}`. Polls are not editable and cannot be forwarded.
+
 ## Disappearing messages
 `PUT /chat/conversation/:id/disappearing` with `{seconds: null | 3600 | 86400 | 604800}`. Direct chats: either person. Groups: owner or admin. Event: `CONVERSATION_SETTINGS`. The conversation list returns `disappearAfterSeconds`; messages carry `expiresAt`.
 

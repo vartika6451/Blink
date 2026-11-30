@@ -26,6 +26,9 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (polls)
+- Create polls in any chat (2 to 6 options, optional multiple choice). Live results with who voted, change or withdraw your vote, creator can close the poll.
+
 ### Added (drafts)
 - Unsent text is kept per conversation in this browser, restored when you return, and shown as "Draft:" in the chat list. Drafts are never sent to the server, expire after 14 days, and are cleared on logout.
 

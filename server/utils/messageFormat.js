@@ -71,6 +71,16 @@ export const groupReactions = (rows = []) => {
   return [...map.entries()].map(([emoji, userIds]) => ({ emoji, userIds }));
 };
 
+/** Poll as shown to clients: every option with the ids of people who chose it (votes are not anonymous). */
+export const serializePoll = (poll) =>
+  poll && {
+    id: poll.id,
+    question: poll.question,
+    multiple: poll.multiple,
+    closed: Boolean(poll.closedAt),
+    options: (poll.options || []).map((o) => ({ id: o.id, text: o.text, userIds: (o.votes || []).map((v) => v.userId) })),
+  };
+
 /** Shape sent to clients over REST and WebSocket. Deleted messages never expose their text. */
 export const serializeMessage = (m) => {
   const deleted = Boolean(m.deletedAt);
@@ -96,6 +106,7 @@ export const serializeMessage = (m) => {
         }
       : null,
     reactions: groupReactions(m.reactions),
+    poll: deleted ? null : serializePoll(m.poll) || null,
     attachments: deleted ? [] : (m.attachments || []).map((a) => ({ id: a.id, kind: a.kind, mime: a.mime, size: a.size, name: a.originalName })),
   };
 };

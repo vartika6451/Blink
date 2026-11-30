@@ -16,6 +16,7 @@ import { serializeMessage, validateClientId, validateAttachmentIds, resolveMessa
 import { listMedia } from "../services/attachmentService.js";
 import { getPrivacyMap, getPrivacy } from "../services/privacyService.js";
 import { expiryFor } from "../services/expiryService.js";
+import { createPoll, vote, closePoll } from "../services/pollService.js";
 import { validateTtl } from "../utils/disappearing.js";
 import { setPinned, listPins, setStarred, starredIdsFor, listStarred, forwardMessage } from "../services/messageActionService.js";
 import { canSeeReadTime, presenceFor } from "../utils/privacy.js";
@@ -509,6 +510,37 @@ export const setDisappearing = async (req, res, next) => {
     await prisma.conversation.update({ where: { id: conversationId }, data: { disappearAfterSeconds: seconds } });
     await broadcastToConversation(conversationId, { type: "CONVERSATION_SETTINGS", payload: { conversationId, disappearAfterSeconds: seconds } });
     return res.status(200).json({ success: true, disappearAfterSeconds: seconds });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const sendPoll = async (req, res, next) => {
+  try {
+    const { message, duplicate } = await createPoll(req.user.id, { ...(req.body || {}), clientId: validateClientId(req.body?.clientId) });
+    const serialized = serializeMessage(message);
+    if (!duplicate) await broadcastToConversation(serialized.conversationId, { type: "NEW_MESSAGE", payload: serialized });
+    return res.status(duplicate ? 200 : 201).json({ success: true, newMessage: serialized, duplicate });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const votePoll = async (req, res, next) => {
+  try {
+    const result = await vote(req.user.id, req.params.pollId, req.body?.optionIds);
+    await broadcastToConversation(result.conversationId, { type: "POLL_UPDATED", payload: result });
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const endPoll = async (req, res, next) => {
+  try {
+    const result = await closePoll(req.user.id, req.params.pollId);
+    await broadcastToConversation(result.conversationId, { type: "POLL_UPDATED", payload: result });
+    return res.status(200).json({ success: true, ...result });
   } catch (error) {
     return next(error);
   }
