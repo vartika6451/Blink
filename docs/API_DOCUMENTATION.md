@@ -55,6 +55,13 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Disappearing messages
+`PUT /chat/conversation/:id/disappearing` with `{seconds: null | 3600 | 86400 | 604800}`. Direct chats: either person. Groups: owner or admin. Event: `CONVERSATION_SETTINGS`. The conversation list returns `disappearAfterSeconds`; messages carry `expiresAt`.
+
+Only messages sent after the timer is turned on expire; the timer starts at send time. A sweep that runs every 10 seconds permanently deletes expired messages (and their files, reactions, pins and stars) and emits `MESSAGES_EXPIRED {conversationId, messageIds}`. History, sync, search, unread counts and the chat list also hide expired messages immediately, so a late sweep (for example after a restart) does not show them. Pinned, media and starred lists, and AI features, rely on the sweep, so an expired message can appear there for up to about 10 seconds. Scheduled-call reminder messages created by the scheduler do not expire.
+
+Limits: it cannot stop someone copying or screenshotting a message, and forwarded copies take the timer of the chat they are forwarded to.
+
 ## Pin, star, forward
 | Method | Path | Notes |
 |---|---|---|

@@ -84,6 +84,7 @@ export const serializeMessage = (m) => {
     deleted,
     clientId: m.clientId || null,
     forwarded: Boolean(m.forwarded),
+    expiresAt: m.expiresAt || null,
     sender: m.sender,
     replyTo: m.replyTo
       ? {

@@ -4,6 +4,8 @@
 import { prisma } from "../config/prisma.js";
 import { isConversationMember, isUuid } from "./access.js";
 import { attachToMessage, deleteForMessage } from "./attachmentService.js";
+import { expiryFor } from "./expiryService.js";
+import { notExpired } from "../utils/disappearing.js";
 import { HttpError, ValidationError } from "../utils/validate.js";
 import { clampLimit, decodeCursor, encodeCursor, groupReactions, validateEmoji } from "../utils/messageFormat.js";
 
@@ -42,10 +44,11 @@ export const createMessage = async ({ senderId, conversationId, text, clientId =
 
   try {
     const now = new Date();
+    const expiresAt = await expiryFor(conversationId, now);
     if (attachmentIds.length > 0) {
       // Message, attachment claim and bookkeeping commit together or not at all.
       const message = await prisma.$transaction(async (tx) => {
-        const created = await tx.message.create({ data: { text, senderId, conversationId, clientId, replyToId, forwarded } });
+        const created = await tx.message.create({ data: { text, senderId, conversationId, clientId, replyToId, forwarded, expiresAt } });
         await attachToMessage(tx, senderId, created.id, attachmentIds);
         await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: now } });
         await tx.conversationParticipant.updateMany({ where: { conversationId, userId: senderId }, data: { lastReadAt: now } });
@@ -55,7 +58,7 @@ export const createMessage = async ({ senderId, conversationId, text, clientId =
     }
     const [message] = await prisma.$transaction([
       prisma.message.create({
-        data: { text, senderId, conversationId, clientId, replyToId, forwarded },
+        data: { text, senderId, conversationId, clientId, replyToId, forwarded, expiresAt },
         include: MESSAGE_INCLUDE,
       }),
       prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: now } }),
@@ -154,9 +157,10 @@ export const listMessages = async ({ conversationId, cursor, limit }) => {
   const rows = await prisma.message.findMany({
     where: {
       conversationId,
-      ...(after
-        ? { OR: [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }] }
-        : {}),
+      AND: [
+        notExpired(),
+        ...(after ? [{ OR: [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }] }] : []),
+      ],
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: take + 1,
@@ -174,7 +178,7 @@ export const listChangesSince = async (userId, since, max = 500) => {
   const rows = await prisma.message.findMany({
     where: {
       conversation: { participants: { some: { userId } } },
-      OR: [{ createdAt: { gt: since } }, { editedAt: { gt: since } }, { deletedAt: { gt: since } }],
+      AND: [notExpired(), { OR: [{ createdAt: { gt: since } }, { editedAt: { gt: since } }, { deletedAt: { gt: since } }] }],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: max + 1,
@@ -193,6 +197,7 @@ export const getUnreadCounts = async (userId) => {
       ON cp."conversationId" = m."conversationId" AND cp."userId" = ${userId}
     WHERE m."senderId" <> ${userId}
       AND m."deletedAt" IS NULL
+      AND (m."expiresAt" IS NULL OR m."expiresAt" > NOW())
       AND m."createdAt" > cp."lastReadAt"
     GROUP BY m."conversationId"`;
   return new Map(rows.map((r) => [r.conversationId, Number(r.count)]));

@@ -15,6 +15,8 @@ import {
 import { serializeMessage, validateClientId, validateAttachmentIds, resolveMessageText } from "../utils/messageFormat.js";
 import { listMedia } from "../services/attachmentService.js";
 import { getPrivacyMap, getPrivacy } from "../services/privacyService.js";
+import { expiryFor } from "../services/expiryService.js";
+import { validateTtl } from "../utils/disappearing.js";
 import { setPinned, listPins, setStarred, starredIdsFor, listStarred, forwardMessage } from "../services/messageActionService.js";
 import { canSeeReadTime, presenceFor } from "../utils/privacy.js";
 import { assertDirectMessagingAllowed, isBlockedEitherWay } from "../services/friendService.js";
@@ -53,7 +55,7 @@ export const getConversations = async (req, res, next) => {
           take: 1, // direct chats have exactly one other person; groups do not use it
           include: { user: { select: { id: true, name: true, username: true, profileImage: true } } },
         },
-        messages: { orderBy: { createdAt: "desc" }, take: 1 },
+        messages: { where: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, orderBy: { createdAt: "desc" }, take: 1 },
         _count: { select: { participants: true } },
       },
       orderBy: { updatedAt: "desc" },
@@ -70,6 +72,7 @@ export const getConversations = async (req, res, next) => {
         lastMessage: c.messages[0] ? (c.messages[0].deletedAt ? "Message deleted" : c.messages[0].text || "📎 Attachment") : "No messages yet",
         updatedAt: c.updatedAt.toISOString(),
         unread: unreadByConversation.get(c.id) || 0,
+        disappearAfterSeconds: c.disappearAfterSeconds || null,
       };
 
       if (c.type === "GROUP") {
@@ -346,6 +349,7 @@ export const scheduleCall = async (req, res, next) => {
         text: `📅 Scheduled a call: "${title}" (${callType}) for ${scheduledAt.toUTCString()}`,
         senderId: hostId,
         conversationId,
+        expiresAt: await expiryFor(conversationId),
       },
       include: { sender: { select: SENDER_SELECT } },
     });
@@ -484,6 +488,27 @@ export const forward = async (req, res, next) => {
       await broadcastToConversation(conversationId, { type: "NEW_MESSAGE", payload: serializeMessage(message) });
     }
     return res.status(201).json({ success: true, forwardedTo: results.map((r) => r.conversationId) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/** Direct chats: either person. Groups: owner or admin. */
+export const setDisappearing = async (req, res, next) => {
+  try {
+    const seconds = validateTtl(req.body?.seconds ?? null);
+    const { conversationId } = req.params;
+    const membership = await prisma.conversationParticipant.findUnique({
+      where: { userId_conversationId: { userId: req.user.id, conversationId } },
+      include: { conversation: { select: { type: true } } },
+    });
+    if (!membership) return res.status(404).json({ success: false, message: "Conversation not found" });
+    if (membership.conversation.type === "GROUP" && membership.role === "MEMBER") {
+      return res.status(403).json({ success: false, message: "Only group admins can change the disappearing messages timer" });
+    }
+    await prisma.conversation.update({ where: { id: conversationId }, data: { disappearAfterSeconds: seconds } });
+    await broadcastToConversation(conversationId, { type: "CONVERSATION_SETTINGS", payload: { conversationId, disappearAfterSeconds: seconds } });
+    return res.status(200).json({ success: true, disappearAfterSeconds: seconds });
   } catch (error) {
     return next(error);
   }

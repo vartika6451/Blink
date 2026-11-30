@@ -5,9 +5,10 @@ import { HttpError, isUuid } from "../utils/validate.js";
 import { parseSearchQuery } from "../utils/searchQuery.js";
 import { clampLimit, decodeCursor, encodeCursor, serializeMessage } from "../utils/messageFormat.js";
 import { isConversationMember } from "./access.js";
+import { notExpired } from "../utils/disappearing.js";
 
 export const buildSearchWhere = (userId, filters, { conversationId, after } = {}) => {
-  const and = filters.keywords.map((k) => ({ text: { contains: k, mode: "insensitive" } }));
+  const and = [notExpired(), ...filters.keywords.map((k) => ({ text: { contains: k, mode: "insensitive" } }))];
 
   if (filters.fromName) {
     and.push({

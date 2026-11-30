@@ -56,6 +56,8 @@ model Conversation {
   description       String?
   imageUrl          String?
   createdById       String?
+  // New messages are deleted for everyone this many seconds after they are sent. Null means keep forever.
+  disappearAfterSeconds Int?
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
   messages          Message[]
@@ -96,6 +98,8 @@ model Message {
   deletedAt      DateTime?
   // True for messages created by forwarding another message.
   forwarded      Boolean      @default(false)
+  // When set, the message is permanently deleted at this time by a background sweep.
+  expiresAt      DateTime?
   createdAt      DateTime     @default(now())
 
   sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
@@ -109,6 +113,7 @@ model Message {
 
   @@unique([senderId, clientId])
   @@index([conversationId, createdAt, id])
+  @@index([expiresAt])
 }
 
 model MessageReaction {
