@@ -55,6 +55,17 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Pin, star, forward
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/chat/message/:id/pin` | `{pinned: boolean}`. Shared with the conversation (`PIN_UPDATED` event). Direct chats: either person. Groups: owner or admin. Max 5 pins per conversation |
+| GET | `/chat/conversation/:id/pins` | Pinned messages, newest pin first |
+| POST | `/chat/message/:id/star` | `{starred: boolean}`. Private to you |
+| GET | `/chat/starred?limit=&cursor=` | Your starred messages, only from conversations you are still in |
+| POST | `/chat/message/:id/forward` | `{conversationIds: [1..5]}`. Text messages only. All targets are checked before anything is sent. Copies are labelled `forwarded: true` and sent as the forwarder |
+
+`GET /chat/messages/:id` also returns `starredIds` for the page. Forwarding copies text only; attachments are not forwarded yet.
+
 ## Privacy settings
 `GET /settings/privacy` and `PUT /settings/privacy` with `{privacy: {readReceipts?, showOnline?, searchable?}}` (booleans, all default true).
 - `readReceipts` off: your reads are not broadcast, and you stop seeing others' read times (the "Seen" marker needs both people to share). Your own unread counts still work.

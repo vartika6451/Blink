@@ -17,6 +17,11 @@ import {
   markRead,
   syncChanges,
   getConversationMedia,
+  pinMessage,
+  getPins,
+  starMessage,
+  getStarred,
+  forward,
 } from "../controllers/chatController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { rateLimit } from "../middleware/rateLimit.js";
@@ -36,6 +41,11 @@ const searchLimiter = rateLimit({ windowMs: 60 * 1000, max: 30, keyFn: (req) => 
 const member = requireMembership("params", "conversationId");
 
 router.get("/conversations", getConversations);
+router.get("/starred", getStarred);
+router.get("/conversation/:conversationId/pins", member, getPins);
+router.post("/message/:messageId/pin", pinMessage);
+router.post("/message/:messageId/star", starMessage);
+router.post("/message/:messageId/forward", rateLimit({ windowMs: 60 * 1000, max: 20, keyFn: byUser, message: "You are forwarding too quickly." }), forward);
 router.get("/search", searchLimiter, search);
 router.get("/messages/:conversationId", member, getMessages);
 router.get("/conversation/:conversationId/emotion", member, getConversationEmotion);

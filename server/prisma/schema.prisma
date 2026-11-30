@@ -34,6 +34,8 @@ model User {
   callsMade         Call[]                   @relation("Caller")
   callsReceived     Call[]                   @relation("Callee")
   settings          UserSettings?
+  bookmarks         MessageBookmark[]
+  pinnedMessages    MessagePin[]
 }
 
 enum ConversationType {
@@ -61,6 +63,7 @@ model Conversation {
   scheduledMessages ScheduledMessage[]
   scheduledCalls    ScheduledCall[]
   calls             Call[]
+  pins              MessagePin[]
 }
 
 model ConversationParticipant {
@@ -91,6 +94,8 @@ model Message {
   editedAt       DateTime?
   // Soft delete. The text is blanked when this is set.
   deletedAt      DateTime?
+  // True for messages created by forwarding another message.
+  forwarded      Boolean      @default(false)
   createdAt      DateTime     @default(now())
 
   sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
@@ -99,6 +104,8 @@ model Message {
   replies        Message[]    @relation("MessageReplies")
   reactions      MessageReaction[]
   attachments    Attachment[]
+  bookmarks      MessageBookmark[]
+  pin            MessagePin?
 
   @@unique([senderId, clientId])
   @@index([conversationId, createdAt, id])
@@ -325,4 +332,33 @@ model Attachment {
 
   @@index([messageId])
   @@index([uploaderId, messageId, createdAt])
+}
+
+// A user's private "starred" list. Never visible to other people.
+model MessageBookmark {
+  id        String   @id @default(uuid())
+  userId    String
+  messageId String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, messageId])
+  @@index([userId, createdAt, id])
+}
+
+// Shared with everyone in the conversation. A message can be pinned once.
+model MessagePin {
+  id             String       @id @default(uuid())
+  messageId      String       @unique
+  conversationId String
+  pinnedById     String
+  pinnedAt       DateTime     @default(now())
+
+  message        Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  pinnedBy       User         @relation(fields: [pinnedById], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, pinnedAt])
 }
