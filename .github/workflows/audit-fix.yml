@@ -9,9 +9,6 @@ on:
       base:
         description: Branch the fixes should be proposed against
         default: main
-  # Runs once when this branch is pushed, so it works before the workflow reaches the default branch.
-  push:
-    branches: [chore/audit-fix-workflow]
 
 permissions:
   contents: write
@@ -57,7 +54,7 @@ jobs:
       - uses: peter-evans/create-pull-request@v6
         with:
           branch: chore/audit-fix
-          base: ${{ inputs.base || 'chore/ci-docs-integration' }}
+          base: ${{ inputs.base || 'main' }}
           title: "chore: apply npm audit fixes"
           commit-message: "chore: apply npm audit fixes (server and client)"
           body: |
