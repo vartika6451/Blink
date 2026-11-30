@@ -25,6 +25,7 @@ Uses Node's built-in runner (Node 20+, `--experimental-test-module-mocks`). No i
 | `messageActions.test.js` | Pin permissions and limit, private stars, all-or-nothing forwarding, visibility rules |
 | `disappearing.test.js` | Allowed timers, expiry maths, the sweep deleting only expired messages and their files, per-conversation notification |
 | `polls.test.js` | Poll validation, vote rules (single/multiple, withdraw, closed, deleted), membership, creator-only close |
+| `stories.test.js` | Story input rules, 24h expiry, who can see a story and its media, feed ordering, view counting, author-only viewers and delete, expiry sweep |
 | `messageService.test.js` | Idempotent create, concurrent duplicate, reply rules, edit/delete authorization, reactions, read |
 
 `messageService.test.js` runs against a small in-memory stand-in for Prisma. It checks service logic, not SQL. 

@@ -5,6 +5,7 @@ import { serializeMessage } from "./messageFormat.js";
 import { notify } from "../services/notificationService.js";
 import { cleanupOrphans } from "../services/attachmentService.js";
 import { expiryFor, sweepExpired } from "../services/expiryService.js";
+import { sweepExpiredStories } from "../services/storyService.js";
 
 // Interim DB-polling scheduler. Each item is claimed inside a transaction with a conditional
 // UPDATE, so two instances (or two overlapping ticks) can never deliver the same item twice.
@@ -124,6 +125,7 @@ export const initScheduler = () => {
     try {
       const now = new Date();
       await sweepExpired(now);
+      await sweepExpiredStories(now);
       await deliverScheduledMessages(now);
       await startScheduledCalls(now);
       ticks += 1;
