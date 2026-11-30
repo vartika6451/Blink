@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Users, Clock, Calendar, X, VideoOff, Sparkles, Paperclip, Mic, Square, LayoutGrid } from "lucide-react";
+import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Users, Clock, Calendar, X, VideoOff, Sparkles, Paperclip, Mic, Square, LayoutGrid, Star, Pin } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import api from "../../../utils/api";
 import Avatar from "../../../components/Avatar";
@@ -20,6 +20,9 @@ import GroupInfoModal from "../../../components/GroupInfoModal";
 import MessageSearchModal from "../../../components/MessageSearchModal";
 import AttachmentView from "../../../components/AttachmentView";
 import SharedMediaModal from "../../../components/SharedMediaModal";
+import ForwardModal from "../../../components/ForwardModal";
+import StarredModal from "../../../components/StarredModal";
+import PinnedModal from "../../../components/PinnedModal";
 import { formatBytes } from "../../../utils/attachmentUrls";
 
 const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -67,6 +70,11 @@ const Chat = () => {
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [pins, setPins] = useState([]);
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const [starredIds, setStarredIds] = useState(new Set());
+  const [starredOpen, setStarredOpen] = useState(false);
+  const [forwardMsg, setForwardMsg] = useState(null);
   const [pendingFiles, setPendingFiles] = useState([]); // { localId, name, size, status, progress, attachment }
   const [dragging, setDragging] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -254,6 +262,8 @@ const Chat = () => {
           if (res.data.success) {
             setMessages(res.data.messages);
             setNextCursor(res.data.nextCursor || null);
+            setStarredIds(new Set(res.data.starredIds || []));
+            loadPins(activeChat.id);
             markActiveRead(activeChat.id);
           }
         } catch (err) {
@@ -285,7 +295,45 @@ const Chat = () => {
     setReplyingTo(null);
     setEditingId(null);
     setPeerTyping(false);
+    setPins([]);
   }, [activeChat?.id, activeChat?.user?.id]);
+
+  const loadPins = async (conversationId) => {
+    try {
+      const res = await api.get(`/chat/conversation/${conversationId}/pins`);
+      if (activeChatRef.current?.id === conversationId) setPins(res.data.pins || []);
+    } catch {
+      /* the pinned bar is optional */
+    }
+  };
+
+  const togglePin = async (msg, pinned) => {
+    try {
+      await api.post(`/chat/message/${msg.id}/pin`, { pinned });
+      loadPins(msg.conversationId);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not update the pin");
+    }
+  };
+
+  const toggleStar = async (msg) => {
+    const next = !starredIds.has(msg.id);
+    setStarredIds((prev) => {
+      const copy = new Set(prev);
+      next ? copy.add(msg.id) : copy.delete(msg.id);
+      return copy;
+    });
+    try {
+      await api.post(`/chat/message/${msg.id}/star`, { starred: next });
+    } catch (err) {
+      setStarredIds((prev) => {
+        const copy = new Set(prev);
+        next ? copy.delete(msg.id) : copy.add(msg.id);
+        return copy;
+      });
+      toast.error(err.response?.data?.message || "Could not update the star");
+    }
+  };
 
   // Tell the server (and the sender) that the active conversation has been read.
   const markActiveRead = (conversationId) => {
@@ -416,6 +464,9 @@ const Chat = () => {
           if (current && current.id === conversationId) updateEmotion(emotion, confidence);
           break;
         }
+        case "PIN_UPDATED":
+          if (activeChatRef.current?.id === data.payload.conversationId) loadPins(data.payload.conversationId);
+          break;
         case "GROUP_UPDATED":
           fetchConversations();
           break;
@@ -775,6 +826,14 @@ const Chat = () => {
             <h1 className="text-sm font-bold text-zinc-850 dark:text-zinc-200 tracking-tight">Messages</h1>
             <div className="flex items-center gap-2">
             <button
+              onClick={() => setStarredOpen(true)}
+              aria-label="Starred messages"
+              title="Starred messages"
+              className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-500 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer"
+            >
+              <Star size={14} strokeWidth={2.5} />
+            </button>
+            <button
               onClick={() => setMsgSearchOpen(true)}
               aria-label="Search messages"
               title="Search messages"
@@ -985,6 +1044,18 @@ const Chat = () => {
               )}
               <AmbientEffects emotion={themeMode === "disabled" ? "none" : (themeMode === "manual" ? lockedTheme : activeEmotion)} />
               <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-transparent relative z-10 messages-feed-bg">
+                {pins.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPinsOpen(true)}
+                    className="sticky top-0 z-10 w-full flex items-center gap-2 text-left text-[11px] font-semibold px-3 py-2 rounded-xl bg-white/90 dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-700 shadow-sm"
+                    aria-label={`${pins.length} pinned ${pins.length === 1 ? "message" : "messages"}. Open list`}
+                  >
+                    <Pin size={12} className="shrink-0" />
+                    <span className="truncate">{pins[0].text || "📎 Attachment"}</span>
+                    {pins.length > 1 && <span className="shrink-0 opacity-60">+{pins.length - 1}</span>}
+                  </button>
+                )}
                 {connectionState === "offline" && (
                   <div role="status" className="text-center text-[10px] font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded-xl py-1.5">
                     Connection lost. Reconnecting... Messages you send are kept and retried.
@@ -1034,6 +1105,7 @@ const Chat = () => {
                                   : "bg-brand-accent text-[var(--color-brand-border)] rounded-tl-sm"
                               } ${msg.sending ? "opacity-60" : ""} ${msg.failed ? "border-red-500" : ""}`}
                             >
+                              {msg.forwarded && !msg.deleted && <span className="block text-[9px] font-bold italic opacity-60 mb-0.5">Forwarded</span>}
                               {activeChat.isGroup && !isOutgoing && (
                                 <span className="block text-[9px] font-black opacity-70 mb-0.5">{msg.sender?.name}</span>
                               )}
@@ -1080,6 +1152,7 @@ const Chat = () => {
                             <span className="text-[9px] font-bold text-gray-400 mt-1 px-1 flex items-center gap-1.5">
                               {new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                               {msg.editedAt && !msg.deleted && <span>(edited)</span>}
+                              {starredIds.has(msg.id) && <span aria-label="Starred">★</span>}
                               {msg.sending && <span>Sending...</span>}
                               {seen && <span>Seen</span>}
                               {msg.failed && (
@@ -1095,6 +1168,10 @@ const Chat = () => {
                             {canAct && (
                               <div className="flex gap-2 mt-0.5 px-1 text-[9px] font-bold text-gray-400 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                 <button type="button" onClick={() => setReplyingTo(msg)} className="hover:text-gray-700">Reply</button>
+                                <button type="button" onClick={() => toggleStar(msg)} aria-pressed={starredIds.has(msg.id)} className="hover:text-gray-700">{starredIds.has(msg.id) ? "Unstar" : "Star"}</button>
+                                <button type="button" onClick={() => togglePin(msg, !pins.some((p) => p.id === msg.id))} className="hover:text-gray-700">{pins.some((p) => p.id === msg.id) ? "Unpin" : "Pin"}</button>
+                                {msg.text && <button type="button" onClick={() => setForwardMsg(msg)} className="hover:text-gray-700">Forward</button>}
+                                {msg.text && <button type="button" onClick={() => navigator.clipboard?.writeText(msg.text).then(() => toast.success("Copied"), () => toast.error("Could not copy"))} className="hover:text-gray-700">Copy</button>}
                                 <button type="button" onClick={() => { setAiTarget({ id: msg.id, text: msg.text.slice(0, 120) }); setAiOpen(true); }} className="hover:text-gray-700">AI</button>
                                 {isOutgoing && (
                                   <>
@@ -1605,6 +1682,16 @@ const Chat = () => {
       </Modal>
 
       {activeChat?.id && <SharedMediaModal isOpen={mediaOpen} onClose={() => setMediaOpen(false)} conversationId={activeChat.id} />}
+      <ForwardModal isOpen={Boolean(forwardMsg)} onClose={() => setForwardMsg(null)} message={forwardMsg} conversations={conversations} />
+      <PinnedModal isOpen={pinsOpen} onClose={() => setPinsOpen(false)} pins={pins} onUnpin={(m) => togglePin(m, false)} />
+      <StarredModal
+        isOpen={starredOpen}
+        onClose={() => setStarredOpen(false)}
+        onOpenConversation={(id) => {
+          const found = conversations.find((c) => c.id === id);
+          if (found) setActiveChat(found);
+        }}
+      />
       <MessageSearchModal
         isOpen={msgSearchOpen}
         onClose={() => setMsgSearchOpen(false)}

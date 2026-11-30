@@ -22,6 +22,7 @@ Uses Node's built-in runner (Node 20+, `--experimental-test-module-mocks`). No i
 | `sessionTokens.test.js`, `sessionService.test.js` | Token hashing, cookie format, rotation, replay detection and grace window, expiry, revocation scoping, session listing |
 | `fileTypes.test.js`, `signing.test.js`, `clamav.test.js`, `attachmentService.test.js` | Magic-byte detection and rejected types, key/name sanitising, Range parsing, SigV4 against the AWS worked example, signed-link tampering and expiry, a fake clamd speaking INSTREAM, upload authorization and cleanup against a real temp directory |
 | `privacy.test.js` | Defaults, validation, two-way read receipts, presence hiding, settings service |
+| `messageActions.test.js` | Pin permissions and limit, private stars, all-or-nothing forwarding, visibility rules |
 | `messageService.test.js` | Idempotent create, concurrent duplicate, reply rules, edit/delete authorization, reactions, read |
 
 `messageService.test.js` runs against a small in-memory stand-in for Prisma. It checks service logic, not SQL. 

@@ -26,6 +26,9 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (message actions)
+- Pin messages (shared, up to 5 per chat; admins only in groups) with a pinned bar, star messages (private) with a Starred list, forward text messages to up to 5 chats (labelled "Forwarded"), and copy message text.
+
 ### Changed (settings now do what they say)
 - Privacy settings are real and enforced on the server: read receipts, online status, appear in search.
 - Removed controls that did nothing: the fake "Desktop Push Notifications" and "Discoverable via email" toggles and the "Save Settings" button (theme and other settings apply immediately).

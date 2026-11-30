@@ -22,7 +22,7 @@ const notFound = () => new HttpError(404, "Message not found");
  * Creates a message, idempotently when a clientId is supplied.
  * @returns {{message: object, duplicate: boolean}}
  */
-export const createMessage = async ({ senderId, conversationId, text, clientId = null, replyToId = null, attachmentIds = [] }) => {
+export const createMessage = async ({ senderId, conversationId, text, clientId = null, replyToId = null, attachmentIds = [], forwarded = false }) => {
   const findByClientId = () =>
     prisma.message.findUnique({ where: { senderId_clientId: { senderId, clientId } }, include: MESSAGE_INCLUDE });
 
@@ -45,7 +45,7 @@ export const createMessage = async ({ senderId, conversationId, text, clientId =
     if (attachmentIds.length > 0) {
       // Message, attachment claim and bookkeeping commit together or not at all.
       const message = await prisma.$transaction(async (tx) => {
-        const created = await tx.message.create({ data: { text, senderId, conversationId, clientId, replyToId } });
+        const created = await tx.message.create({ data: { text, senderId, conversationId, clientId, replyToId, forwarded } });
         await attachToMessage(tx, senderId, created.id, attachmentIds);
         await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: now } });
         await tx.conversationParticipant.updateMany({ where: { conversationId, userId: senderId }, data: { lastReadAt: now } });
@@ -55,7 +55,7 @@ export const createMessage = async ({ senderId, conversationId, text, clientId =
     }
     const [message] = await prisma.$transaction([
       prisma.message.create({
-        data: { text, senderId, conversationId, clientId, replyToId },
+        data: { text, senderId, conversationId, clientId, replyToId, forwarded },
         include: MESSAGE_INCLUDE,
       }),
       prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: now } }),

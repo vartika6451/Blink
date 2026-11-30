@@ -15,6 +15,7 @@ import {
 import { serializeMessage, validateClientId, validateAttachmentIds, resolveMessageText } from "../utils/messageFormat.js";
 import { listMedia } from "../services/attachmentService.js";
 import { getPrivacyMap, getPrivacy } from "../services/privacyService.js";
+import { setPinned, listPins, setStarred, starredIdsFor, listStarred, forwardMessage } from "../services/messageActionService.js";
 import { canSeeReadTime, presenceFor } from "../utils/privacy.js";
 import { assertDirectMessagingAllowed, isBlockedEitherWay } from "../services/friendService.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
@@ -119,7 +120,9 @@ export const getMessages = async (req, res, next) => {
       cursor: req.query.cursor,
       limit: req.query.limit,
     });
-    return res.status(200).json({ success: true, messages: messages.map(serializeMessage), nextCursor });
+    // Stars are personal, so they are looked up for this caller instead of being part of the shared message.
+    const starredIds = await starredIdsFor(req.user.id, messages.map((m) => m.id));
+    return res.status(200).json({ success: true, messages: messages.map(serializeMessage), nextCursor, starredIds });
   } catch (error) {
     return next(error);
   }
@@ -421,6 +424,66 @@ export const getConversationMedia = async (req, res, next) => {
     const kind = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"].includes(req.query.kind) ? req.query.kind : undefined;
     const result = await listMedia(req.params.conversationId, { kind, cursor: req.query.cursor, limit: req.query.limit });
     return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const pinMessage = async (req, res, next) => {
+  try {
+    const result = await setPinned(req.user.id, req.params.messageId, req.body?.pinned !== false);
+    await broadcastToConversation(result.conversationId, { type: "PIN_UPDATED", payload: result });
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Route is guarded by requireMembership().
+export const getPins = async (req, res, next) => {
+  try {
+    const pins = await listPins(req.params.conversationId);
+    return res.status(200).json({ success: true, pins: pins.map(serializeMessage) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const starMessage = async (req, res, next) => {
+  try {
+    return res.status(200).json({ success: true, ...(await setStarred(req.user.id, req.params.messageId, req.body?.starred)) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getStarred = async (req, res, next) => {
+  try {
+    const { items, nextCursor } = await listStarred(req.user.id, { cursor: req.query.cursor, limit: req.query.limit });
+    return res.status(200).json({
+      success: true,
+      nextCursor,
+      items: items.map((m) => ({
+        message: serializeMessage(m),
+        conversation: {
+          id: m.conversation.id,
+          isGroup: m.conversation.type === "GROUP",
+          name: m.conversation.type === "GROUP" ? m.conversation.title || "Group" : m.conversation.participants[0]?.user?.name || "Chat",
+        },
+      })),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const forward = async (req, res, next) => {
+  try {
+    const results = await forwardMessage(req.user.id, req.params.messageId, req.body?.conversationIds);
+    for (const { conversationId, message } of results) {
+      await broadcastToConversation(conversationId, { type: "NEW_MESSAGE", payload: serializeMessage(message) });
+    }
+    return res.status(201).json({ success: true, forwardedTo: results.map((r) => r.conversationId) });
   } catch (error) {
     return next(error);
   }
