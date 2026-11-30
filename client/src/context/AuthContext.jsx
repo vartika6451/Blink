@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import api, { refreshAccessToken, setAccessToken, onSessionExpired } from "../utils/api.js";
+import { clearAllDrafts } from "../utils/drafts.js";
 
 const AuthContext = createContext(null);
 
@@ -20,6 +21,7 @@ export const AuthProvider = ({ children }) => {
     setAccessToken(null);
     setUser(null);
     localStorage.removeItem("blink_active_chat");
+    clearAllDrafts(); // unsent text must not outlive the session on a shared computer
     // Tokens and the user object used to be kept here by older versions.
     localStorage.removeItem("blink_token");
     localStorage.removeItem("blink_user");

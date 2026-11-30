@@ -25,6 +25,7 @@ import StarredModal from "../../../components/StarredModal";
 import PinnedModal from "../../../components/PinnedModal";
 import DisappearingModal from "../../../components/DisappearingModal";
 import { formatBytes } from "../../../utils/attachmentUrls";
+import { loadDraft, saveDraft } from "../../../utils/drafts";
 
 const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -71,6 +72,7 @@ const Chat = () => {
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [draftTick, setDraftTick] = useState(0); // re-renders the chat list when a draft changes
   const [disappearOpen, setDisappearOpen] = useState(false);
   const [pins, setPins] = useState([]);
   const [pinsOpen, setPinsOpen] = useState(false);
@@ -298,6 +300,7 @@ const Chat = () => {
     setEditingId(null);
     setPeerTyping(false);
     setPins([]);
+    setInputText(loadDraft(activeChat?.id));
   }, [activeChat?.id, activeChat?.user?.id]);
 
   const loadPins = async (conversationId) => {
@@ -371,6 +374,16 @@ const Chat = () => {
       setLoadingOlder(false);
     }
   };
+
+  // Keep what the user is typing, per conversation, so switching chats or reloading does not lose it.
+  useEffect(() => {
+    if (!activeChat?.id || editingId) return undefined;
+    const timer = setTimeout(() => {
+      saveDraft(activeChat.id, inputText);
+      setDraftTick((n) => n + 1);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [inputText, activeChat?.id, editingId]);
 
   // Hide messages whose timer has run out even if the server's cleanup event is late.
   useEffect(() => {
@@ -928,7 +941,17 @@ const Chat = () => {
                       {chat.user.name}
                     </h4>
                     <p className="text-[10px] text-gray-400 dark:text-zinc-500 truncate mt-0.5 font-medium">
-                      {chat.lastMessage}
+                      {(() => {
+                        const draft = chat.id !== activeChat?.id ? loadDraft(chat.id) : "";
+                        return draft ? (
+                          <>
+                            <span className="text-[var(--color-brand-accent-pink)] font-bold">Draft: </span>
+                            {draft}
+                          </>
+                        ) : (
+                          chat.lastMessage
+                        );
+                      })()}
                     </p>
                   </div>
                 </div>
