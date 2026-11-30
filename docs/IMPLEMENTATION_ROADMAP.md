@@ -43,3 +43,8 @@ Until Stage 2a and 2b ship, do not expose the current server to the internet wit
 3. Hosting targets for the long-running backend (Render, Railway, Fly.io, other), Redis provider and object storage provider.
 4. Whether the greeting-card studio stays. It is outside the brief and currently uses static data.
 5. Environment: either a sandbox with npm registry access, or run builds and tests on your side and share the output.
+
+## Progress update
+Done in code (see the pull request list and `CHANGELOG.md`): security hardening, messaging core, friends and blocks, notifications, AI assistant, groups, calls, search, sessions, uploads, privacy settings, message actions, disappearing messages, drafts, polls, stories, CI and documentation.
+
+Remaining: group invite links, link previews, email-based account flows and account deletion, browser push, Redis and BullMQ, TypeScript migration, UI redesign and accessibility pass, Playwright end-to-end tests, structured logging and error monitoring, and the Helmet/Zod/Vitest tooling swap (needs registry access).
