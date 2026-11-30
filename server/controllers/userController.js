@@ -25,12 +25,8 @@ export const getUserProfile = async (req, res) => {
         username: true,
         bio: true,
         profileImage: true,
-        _count: {
-          select: {
-            messages: true,
-            participants: true,
-          },
-        },
+        createdAt: true,
+        _count: { select: { messages: true } },
       },
     });
 
@@ -41,6 +37,9 @@ export const getUserProfile = async (req, res) => {
       });
     }
 
+    // Real friend count (previously this was the number of conversations).
+    const friends = await prisma.friendship.count({ where: { OR: [{ userAId: user.id }, { userBId: user.id }] } });
+
     return res.status(200).json({
       success: true,
       user: {
@@ -49,11 +48,8 @@ export const getUserProfile = async (req, res) => {
         username: user.username,
         bio: user.bio,
         avatar: user.profileImage || "",
-        stats: {
-          friends: user._count.participants,
-          cardsCreated: 0,
-          messages: user._count.messages,
-        },
+        memberSince: user.createdAt,
+        stats: { friends, messages: user._count.messages },
       },
     });
   } catch (error) {
@@ -129,6 +125,8 @@ export const searchUsers = async (req, res, next) => {
       where: {
         AND: [
           { id: { notIn: [req.user.id, ...blockedIds] } },
+          // People who turned off "searchable" do not appear (bots have no settings row and stay visible).
+          { OR: [{ settings: { is: null } }, { settings: { is: { searchable: true } } }] },
           { OR: [
             { name: { contains: searchPattern, mode: "insensitive" } },
             { username: { contains: searchPattern, mode: "insensitive" } },

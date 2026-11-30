@@ -14,6 +14,8 @@ import {
 } from "../services/messageService.js";
 import { serializeMessage, validateClientId, validateAttachmentIds, resolveMessageText } from "../utils/messageFormat.js";
 import { listMedia } from "../services/attachmentService.js";
+import { getPrivacyMap, getPrivacy } from "../services/privacyService.js";
+import { canSeeReadTime, presenceFor } from "../utils/privacy.js";
 import { assertDirectMessagingAllowed, isBlockedEitherWay } from "../services/friendService.js";
 import { classifyEmotion } from "../utils/emotionClassifier.js";
 import { isConversationMember, isUuid } from "../services/access.js";
@@ -57,6 +59,9 @@ export const getConversations = async (req, res, next) => {
     });
 
     const unreadByConversation = await getUnreadCounts(userId);
+    // Privacy settings of everyone shown as "the other person" plus the caller.
+    const otherIds = conversations.filter((c) => c.type !== "GROUP").map((c) => c.participants.find((p) => p.userId !== userId)?.userId).filter(Boolean);
+    const privacy = await getPrivacyMap([userId, ...otherIds]);
 
     const formattedConversations = conversations.map((c) => {
       const base = {
@@ -79,7 +84,9 @@ export const getConversations = async (req, res, next) => {
       }
 
       const otherUser = c.participants.find((p) => p.userId !== userId)?.user;
-      const isOnline = clients.has(otherUser?.id) || BOT_USERNAMES.includes(otherUser?.username);
+      const otherPrivacy = privacy.get(otherUser?.id) || { readReceipts: true, showOnline: true };
+      const isBot = BOT_USERNAMES.includes(otherUser?.username);
+      const presence = isBot ? "online" : presenceFor(clients.has(otherUser?.id), otherPrivacy);
       return {
         ...base,
         isGroup: false,
@@ -87,11 +94,14 @@ export const getConversations = async (req, res, next) => {
           id: otherUser?.id || "unknown",
           name: otherUser?.name || "Blink User",
           username: otherUser?.username || "blinkuser",
-          status: isOnline ? "online" : "offline",
+          status: presence,
           profileImage: otherUser?.profileImage || "",
         },
         // When the other participant last opened the conversation; drives the "Seen" marker.
-        peerLastReadAt: c.participants.find((p) => p.userId !== userId)?.lastReadAt?.toISOString() || null,
+        // Hidden unless both people share read receipts.
+        peerLastReadAt: canSeeReadTime(privacy.get(userId), otherPrivacy)
+          ? c.participants.find((p) => p.userId !== userId)?.lastReadAt?.toISOString() || null
+          : null,
       };
     });
 
@@ -226,11 +236,14 @@ export const markRead = async (req, res, next) => {
   try {
     const { conversationId } = req.params;
     const lastReadAt = await markConversationRead(req.user.id, conversationId);
-    await broadcastToConversation(
-      conversationId,
-      { type: "READ", payload: { conversationId, userId: req.user.id, lastReadAt } },
-      { exceptUserId: req.user.id }
-    );
+    // Unread counts are always kept; other people are only told when the reader shares read receipts.
+    if ((await getPrivacy(req.user.id)).readReceipts) {
+      await broadcastToConversation(
+        conversationId,
+        { type: "READ", payload: { conversationId, userId: req.user.id, lastReadAt } },
+        { exceptUserId: req.user.id }
+      );
+    }
     return res.status(200).json({ success: true, lastReadAt });
   } catch (error) {
     return next(error);

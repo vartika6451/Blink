@@ -55,6 +55,12 @@ Blocked users cannot see each other in search, send requests, or message each ot
 
 Realtime events to the recipient: `FRIEND_REQUEST`, `FRIEND_REQUEST_ACCEPTED`.
 
+## Privacy settings
+`GET /settings/privacy` and `PUT /settings/privacy` with `{privacy: {readReceipts?, showOnline?, searchable?}}` (booleans, all default true).
+- `readReceipts` off: your reads are not broadcast, and you stop seeing others' read times (the "Seen" marker needs both people to share). Your own unread counts still work.
+- `showOnline` off: contacts see you as offline in chat lists and the friends list.
+- `searchable` off: you are omitted from `/users/search`. Existing friends and conversations are unaffected. Not hidden from: people who already share a conversation with you.
+
 ## Attachments
 | Method | Path | Notes |
 |---|---|---|

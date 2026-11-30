@@ -233,6 +233,10 @@ model UserSettings {
   // Explicit opt-in to send text to Google Gemini for AI assistant features. Off by default.
   aiConsent         Boolean  @default(false)
   aiConsentAt       DateTime?
+  // Privacy. Everything defaults to the behaviour users had before these settings existed.
+  readReceipts      Boolean  @default(true)
+  showOnline        Boolean  @default(true)
+  searchable        Boolean  @default(true)
   updatedAt         DateTime @updatedAt
 
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
