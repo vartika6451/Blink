@@ -26,6 +26,9 @@
 - New env files: `server/.env.example` (rewritten), `client/.env.example`.
 - Added `/healthz`, `/readyz`, graceful shutdown.
 
+### Added (disappearing messages)
+- Per-chat timer (1 hour, 1 day, 7 days). New messages are permanently deleted for everyone when it runs out, files included. A timer button in the chat header controls it; messages show a timer marker.
+
 ### Added (message actions)
 - Pin messages (shared, up to 5 per chat; admins only in groups) with a pinned bar, star messages (private) with a Starred list, forward text messages to up to 5 chats (labelled "Forwarded"), and copy message text.
 

@@ -22,6 +22,7 @@ import {
   starMessage,
   getStarred,
   forward,
+  setDisappearing,
 } from "../controllers/chatController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { rateLimit } from "../middleware/rateLimit.js";
@@ -43,6 +44,7 @@ const member = requireMembership("params", "conversationId");
 router.get("/conversations", getConversations);
 router.get("/starred", getStarred);
 router.get("/conversation/:conversationId/pins", member, getPins);
+router.put("/conversation/:conversationId/disappearing", member, setDisappearing);
 router.post("/message/:messageId/pin", pinMessage);
 router.post("/message/:messageId/star", starMessage);
 router.post("/message/:messageId/forward", rateLimit({ windowMs: 60 * 1000, max: 20, keyFn: byUser, message: "You are forwarding too quickly." }), forward);

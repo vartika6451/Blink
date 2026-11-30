@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Users, Clock, Calendar, X, VideoOff, Sparkles, Paperclip, Mic, Square, LayoutGrid, Star, Pin } from "lucide-react";
+import { Search, MessageSquare, Plus, Send, Phone, Video, Info, Users, Clock, Calendar, X, VideoOff, Sparkles, Paperclip, Mic, Square, LayoutGrid, Star, Pin, Timer } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import api from "../../../utils/api";
 import Avatar from "../../../components/Avatar";
@@ -23,6 +23,7 @@ import SharedMediaModal from "../../../components/SharedMediaModal";
 import ForwardModal from "../../../components/ForwardModal";
 import StarredModal from "../../../components/StarredModal";
 import PinnedModal from "../../../components/PinnedModal";
+import DisappearingModal from "../../../components/DisappearingModal";
 import { formatBytes } from "../../../utils/attachmentUrls";
 
 const REACTION_CHOICES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -70,6 +71,7 @@ const Chat = () => {
   const [replyingTo, setReplyingTo] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [disappearOpen, setDisappearOpen] = useState(false);
   const [pins, setPins] = useState([]);
   const [pinsOpen, setPinsOpen] = useState(false);
   const [starredIds, setStarredIds] = useState(new Set());
@@ -370,6 +372,15 @@ const Chat = () => {
     }
   };
 
+  // Hide messages whose timer has run out even if the server's cleanup event is late.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setMessages((prev) => (prev.some((m) => m.expiresAt && new Date(m.expiresAt) <= now) ? prev.filter((m) => !(m.expiresAt && new Date(m.expiresAt) <= now)) : prev));
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
   // Realtime events arrive through the shared socket (see SocketContext).
   useEffect(() => {
     let hasOpenedBefore = false;
@@ -462,6 +473,19 @@ const Chat = () => {
         case "EMOTION_UPDATE": {
           const { conversationId, emotion, confidence } = data.payload;
           if (current && current.id === conversationId) updateEmotion(emotion, confidence);
+          break;
+        }
+        case "MESSAGES_EXPIRED":
+          if (activeChatRef.current?.id === data.payload.conversationId) {
+            const gone = new Set(data.payload.messageIds);
+            setMessages((prev) => prev.filter((m) => !gone.has(m.id)));
+          }
+          fetchConversations();
+          break;
+        case "CONVERSATION_SETTINGS": {
+          const { conversationId, disappearAfterSeconds } = data.payload;
+          setConversations((prev) => prev.map((c) => (c.id === conversationId ? { ...c, disappearAfterSeconds } : c)));
+          setActiveChat((prev) => (prev?.id === conversationId ? { ...prev, disappearAfterSeconds } : prev));
           break;
         }
         case "PIN_UPDATED":
@@ -1000,6 +1024,16 @@ const Chat = () => {
                   </button>
                   {activeChat?.id && (
                     <button
+                      onClick={() => setDisappearOpen(true)}
+                      aria-label={activeChat.disappearAfterSeconds ? "Disappearing messages: on" : "Disappearing messages: off"}
+                      title="Disappearing messages"
+                      className={`p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/60 hover:text-[var(--color-brand-accent-pink)] hover:bg-zinc-50 dark:hover:bg-zinc-800/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center ${activeChat.disappearAfterSeconds ? "text-[var(--color-brand-accent-pink)]" : "text-zinc-400"}`}
+                    >
+                      <Timer size={14} />
+                    </button>
+                  )}
+                  {activeChat?.id && (
+                    <button
                       onClick={() => setMediaOpen(true)}
                       aria-label="Shared media"
                       title="Shared media"
@@ -1153,6 +1187,7 @@ const Chat = () => {
                               {new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                               {msg.editedAt && !msg.deleted && <span>(edited)</span>}
                               {starredIds.has(msg.id) && <span aria-label="Starred">★</span>}
+                              {msg.expiresAt && <span title={`Disappears ${new Date(msg.expiresAt).toLocaleString()}`}>⏳</span>}
                               {msg.sending && <span>Sending...</span>}
                               {seen && <span>Seen</span>}
                               {msg.failed && (
@@ -1682,6 +1717,7 @@ const Chat = () => {
       </Modal>
 
       {activeChat?.id && <SharedMediaModal isOpen={mediaOpen} onClose={() => setMediaOpen(false)} conversationId={activeChat.id} />}
+      {activeChat?.id && <DisappearingModal isOpen={disappearOpen} onClose={() => setDisappearOpen(false)} conversationId={activeChat.id} current={activeChat.disappearAfterSeconds} />}
       <ForwardModal isOpen={Boolean(forwardMsg)} onClose={() => setForwardMsg(null)} message={forwardMsg} conversations={conversations} />
       <PinnedModal isOpen={pinsOpen} onClose={() => setPinsOpen(false)} pins={pins} onUnpin={(m) => togglePin(m, false)} />
       <StarredModal

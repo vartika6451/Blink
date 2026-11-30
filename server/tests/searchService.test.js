@@ -53,7 +53,7 @@ test("every search query is scoped to conversations the caller belongs to and ex
 
 test("keywords become AND-ed case-insensitive contains filters", async () => {
   await svc.searchMessages(ME, { q: "meeting budget" });
-  assert.deepEqual(captured.where.AND.slice(0, 2), [
+  assert.deepEqual(captured.where.AND.slice(1, 3), [
     { text: { contains: "meeting", mode: "insensitive" } },
     { text: { contains: "budget", mode: "insensitive" } },
   ]);

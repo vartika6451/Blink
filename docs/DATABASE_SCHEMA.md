@@ -33,6 +33,7 @@ Do not use `prisma db push` against production.
 | `20260109000000_attachments` | Additive: `Attachment`, `AttachmentKind`. |
 | `20260110000000_privacy_settings` | Additive: `UserSettings.readReceipts/showOnline/searchable` (default true). |
 | `20260111000000_message_actions` | Additive: `MessagePin`, `MessageBookmark`, `Message.forwarded`. |
+| `20260112000000_disappearing_messages` | Additive: `Conversation.disappearAfterSeconds`, `Message.expiresAt` (indexed). |
 
 ## Tables
 `User`, `Conversation`, `ConversationParticipant` (unique `userId+conversationId`, `lastReadAt`), `Message` (unique `senderId+clientId`, index `conversationId, createdAt, id`), `MessageReaction` (unique `messageId+userId+emoji`), `ScheduledMessage`, `ScheduledCall`. All foreign keys cascade on delete except `Message.replyToId`, which is set to null.

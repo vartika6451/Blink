@@ -4,6 +4,7 @@ import { getConversationMemberIds } from "../services/access.js";
 import { serializeMessage } from "./messageFormat.js";
 import { notify } from "../services/notificationService.js";
 import { cleanupOrphans } from "../services/attachmentService.js";
+import { expiryFor, sweepExpired } from "../services/expiryService.js";
 
 // Interim DB-polling scheduler. Each item is claimed inside a transaction with a conditional
 // UPDATE, so two instances (or two overlapping ticks) can never deliver the same item twice.
@@ -32,7 +33,7 @@ const deliverScheduledMessages = async (now) => {
 
         const sm = await tx.scheduledMessage.findUnique({ where: { id } });
         const created = await tx.message.create({
-          data: { text: sm.text, senderId: sm.senderId, conversationId: sm.conversationId },
+          data: { text: sm.text, senderId: sm.senderId, conversationId: sm.conversationId, expiresAt: await expiryFor(sm.conversationId, new Date(), tx) },
           include: { sender: { select: SENDER_SELECT } },
         });
         await tx.conversation.update({ where: { id: sm.conversationId }, data: { updatedAt: new Date() } });
@@ -122,6 +123,7 @@ export const initScheduler = () => {
     running = true;
     try {
       const now = new Date();
+      await sweepExpired(now);
       await deliverScheduledMessages(now);
       await startScheduledCalls(now);
       ticks += 1;
